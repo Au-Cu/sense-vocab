@@ -60,7 +60,10 @@ async function expectPageFrame(page, selector, reference) {
     .toBe(true);
 }
 
-for (const theme of ["classic", "liquid-glass"]) {
+// Cross-theme checks also run in ui-theme.spec.js. Keep boundary widths
+// here; replay the full navigation matrix only for layout-specific work.
+const routineWidths = { classic: [320, 1440], "liquid-glass": [390, 1024] };
+for (const theme of Object.keys(routineWidths)) {
   for (const viewport of [
     { name: "wide desktop", width: 1440, height: 1000 },
     { name: "small desktop", width: 1024, height: 900 },
@@ -68,6 +71,7 @@ for (const theme of ["classic", "liquid-glass"]) {
     { name: "phone", width: 390, height: 844 },
     { name: "narrow phone", width: 320, height: 740 },
   ]) {
+    if (process.env.SENSE_VOCAB_LAYOUT_MATRIX !== "all" && !routineWidths[theme].includes(viewport.width)) continue;
     test(`${theme} ${viewport.name} pages share one responsive content frame`, async ({ page }) => {
       test.setTimeout(60000);
       await page.setViewportSize(viewport);

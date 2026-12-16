@@ -763,7 +763,22 @@
     requestDataPage();
   }
 
+  function updateJournalStatus() {
+    const label = document.querySelector("#journalStatus");
+    const status = app.getLearningJournalStorageStatus?.();
+    if (!label) return;
+    label.hidden = !status?.activeBackup;
+    label.textContent = label.hidden ? "" : status.activeBackupFailed
+      ? "本机保存失败，请勿关闭页面，立即导出学习数据。"
+      : status.activeBackupDurable
+        ? "最新进度已存入本机备用日志。"
+        : "正在保存备用日志，请暂勿关闭页面。";
+  }
+
+  window.addEventListener("sensevocab:journal-status", updateJournalStatus);
+
   function updateDataScopeStatus() {
+    updateJournalStatus();
     const hasGuestRecovery = hasRecoverableGuestState();
     dataAccountState.textContent = accountResolutionPending
       ? "核对中"
@@ -2678,8 +2693,9 @@
     if (currentUser?.id !== user.id) clearCloudLoadCache();
     currentUser = user;
     const sameAccount = app.getActiveStorageKey() === app.accountStorageKey(user.id);
-    const accountCache = sameAccount ? app.getState() : app.getAccountState(user.id);
-    if (!sameAccount) app.activateAccount(user.id, accountCache);
+    if (!sameAccount && !app.loadAccountScope(user.id)) {
+      throw new Error("Could not open the local account scope");
+    }
     const reconciliation = captureReconciliationContext();
     announceAccountScope(user);
     setSyncStatus("本机账户记录已加载，正在核对云端…", "pending");
@@ -2708,7 +2724,7 @@
       if (currentUser?.id !== user.id) return;
       if (deferChangedLearningRound(reconciliation, "account-bootstrap-read")) return;
       const remote = normalizedRemote(remoteResult);
-      const guestState = app.getGuestState();
+      const guestState = app.getGuestState({ startupRead: true, trackSnapshots: false });
       // The dirty marker is a separate write and can be lost on quota failure
       // or page termination. Learning evidence must not depend on that hint.
       const liveAccountState = app.getState();
@@ -2716,8 +2732,9 @@
 
       if (remote.found) {
         const accountState = accountHasUnsyncedData
-          ? app.mergeStates(liveAccountState, remote.state)
+          ? await app.mergeStatesAsync(liveAccountState, remote.state)
           : remote.state;
+        if (deferChangedLearningRound(reconciliation, "account-bootstrap-merge")) return;
         const accountNeedsUpload = cloudStateSignature(accountState) !==
           cloudStateSignature(remote.state);
         const guestNeedsDecision = hasUnconsideredGuestState(
@@ -2761,7 +2778,7 @@
         ? liveAccountState
         : app.hasLearningData(guestState)
           ? guestState
-          : accountCache;
+          : liveAccountState;
       activateAccountState(user, localState, 0, true);
       rememberGuestDecision(user.id);
       await syncNow();
@@ -3138,6 +3155,15 @@
             const localPersistence = persisted === false
               ? await confirmLocalPersistenceOrJournal()
               : { persisted: true, journaled: false };
+            if (persisted === false) {
+              if (deferChangedLearningRound(reconciliation, "sync-verify-backup")) return null;
+              // A failed replacement restores the pre-merge state. Its durable
+              // backup cannot acknowledge changes found only on readback.
+              if (cloudStateSignature(app.getState()) !== cloudStateSignature(converged)) {
+                saveSyncMeta(syncUserId, { dirty: true });
+                throw new Error("云端回读有新增记录，本机未能保存合并结果，请释放空间后重新同步。");
+              }
+            }
             if (!localPersistence.persisted && !localPersistence.journaled) {
               throw new Error("合并结果未能写入本机存储。");
             }
@@ -3603,6 +3629,7 @@
   }
 
   async function confirmLocalPersistenceOrJournal() {
+    const scope = app.getActiveStorageKey();
     if (typeof app.isActiveStatePersisted === "function" && app.isActiveStatePersisted()) {
       return { persisted: true, journaled: false };
     }
@@ -3614,7 +3641,7 @@
     const status = app.getLearningJournalStorageStatus?.() ?? {};
     return {
       persisted: false,
-      journaled: Number(status.backupScopes) > 0 && !status.backupError,
+      journaled: scope === app.getActiveStorageKey() && status.activeBackupDurable === true,
     };
   }
 
@@ -4308,6 +4335,7 @@
 
   window.addEventListener("sensevocab:storage-error", (event) => {
     if (event.detail?.backupFailed) {
+      if (event.detail.storageKey !== app.getActiveStorageKey()) return;
       setMessage("学习日志的备用存储也未能写入，请勿关闭页面，请立即导出学习数据。", "error");
       return;
     }

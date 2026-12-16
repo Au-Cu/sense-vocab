@@ -34,9 +34,10 @@ module.exports = defineConfig({
     "responsive-layout.spec.js",
   ],
   fullyParallel: false,
-  workers: 1,
+  workers: 2,
   webServer: {
-    command: `${process.env.SENSE_VOCAB_PYTHON || "py -3"} -m http.server ${testPort} --bind 127.0.0.1`,
+    // Parallel browsers open bursts of connections on cold navigation.
+    command: `${process.env.SENSE_VOCAB_PYTHON || "py -3"} -c "import http.server as h; h.ThreadingHTTPServer.request_queue_size=128; h.ThreadingHTTPServer(('127.0.0.1',${testPort}),h.SimpleHTTPRequestHandler).serve_forever()"`,
     url: testUrl,
     reuseExistingServer: false,
     timeout: 30_000,

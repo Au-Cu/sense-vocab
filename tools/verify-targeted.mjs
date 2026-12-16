@@ -15,6 +15,8 @@ import {
 
 const selectors = process.argv.slice(2);
 if (selectors[0] === "--") selectors.shift();
+const fullLayout = selectors.length === 1 && selectors[0] === "--layout-matrix";
+if (fullLayout) selectors.splice(0, 1, "tools/responsive-layout.spec.js");
 if (!selectors.length || selectors.some((value) => value.startsWith("--reporter"))) {
   emit({
     status: "blocked",
@@ -34,7 +36,10 @@ if (!selectors.length || selectors.some((value) => value.startsWith("--reporter"
   ];
   const result = await runCaptured(process.execPath, command, {
     gate: "targeted",
-    env: { SENSE_VOCAB_TEST_SUMMARY_PATH: summaryPath },
+    env: {
+      SENSE_VOCAB_TEST_SUMMARY_PATH: summaryPath,
+      ...(fullLayout ? { SENSE_VOCAB_LAYOUT_MATRIX: "all" } : {}),
+    },
   });
   let summary = { counts: {}, tests: [] };
   try {
@@ -44,6 +49,7 @@ if (!selectors.length || selectors.some((value) => value.startsWith("--reporter"
   }
   const passedTests = summary.tests.filter((test) => test.status === "passed");
   const failedTests = summary.tests.filter((test) => test.status !== "passed" && test.status !== "skipped");
+  const quick = process.env.npm_lifecycle_event === "check";
   const receipt = {
     schemaVersion: 1,
     gate: "playwright-targeted",
@@ -52,9 +58,13 @@ if (!selectors.length || selectors.some((value) => value.startsWith("--reporter"
     command: [process.execPath, ...command],
     startedAt: new Date(Date.now() - result.durationMs).toISOString(),
     finishedAt: new Date().toISOString(),
-    result: result.exitCode === 0 && summary.tests.length ? "passed" : "failed",
+    result: result.exitCode === 0 && summary.tests.length &&
+      (!quick || passedTests.length === 5) ? "passed" : "failed",
     passedTests: passedTests.map((test) => test.id),
-    passedFiles: [...new Set(passedTests.map((test) => test.file))],
+    // A grep, line or shard run cannot certify the entire failed file.
+    passedFiles: selectors.every(value => /^(?:tools[\\/])?[\w.-]+\.spec\.js$/.test(value))
+      ? [...new Set(passedTests.map(test => test.file))]
+      : [],
     failedTests: failedTests.map((test) => test.id),
     failedFiles: [...new Set(failedTests.map((test) => test.file))],
     counts: summary.counts,
@@ -67,6 +77,7 @@ if (!selectors.length || selectors.some((value) => value.startsWith("--reporter"
       inputHash: source.hash,
       counts: summary.counts,
       failed: receipt.failedTests,
+      ...(quick ? { expectedPassed: 5 } : {}),
     }));
     process.exitCode = result.exitCode || 1;
   } else {

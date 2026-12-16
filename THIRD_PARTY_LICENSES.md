@@ -1,7 +1,7 @@
 # Third-Party License Bundle
 
-Generated from `package-lock.json` and installed package artifacts for Sense Vocab 1.16.0.
-Evidence date: 2026-08-09. Package-lock SHA-256: `4df859747a40739a63df99ddbc6acc3dd2838102731a5361b884408ae1eedb3d`.
+Generated from `package-lock.json` and installed package artifacts for Sense Vocab 1.17.0.
+Evidence date: 2026-08-09. Package-lock SHA-256: `350fd088572373bc81ab1a5fd84f2e48ac27356b1495f5d781180dadeff4dfc1`.
 
 ## Component inventory
 

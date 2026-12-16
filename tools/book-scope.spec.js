@@ -24,6 +24,28 @@ async function openFreshApp(page) {
   });
 }
 
+test("streamed vocabulary preserves split UTF-8 and rejects truncated JSON", async ({ page }) => {
+  await openFreshApp(page);
+  const result = await page.evaluate(async () => {
+    function read(source) {
+      const bytes = new TextEncoder().encode(source);
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      });
+      return readJsonResponse(new Response(stream, {
+        headers: { "content-encoding": "gzip", "content-length": "2" },
+      }), { background: true });
+    }
+    const value = await read('["义项","𠮷","café"]');
+    const invalid = await read('["义').then(() => false, error => error instanceof SyntaxError);
+    return { value, invalid };
+  });
+  expect(result).toEqual({ value: ["义项", "𠮷", "café"], invalid: true });
+});
+
 test("the shared pool preserves the reviewed Kaoyan book and adds IELTS", async () => {
   const kaoyanPath = path.join(ROOT_DIR, "data", "kaoyan-words.json");
   const bundlePath = path.join(ROOT_DIR, "data", "vocabulary-bundle.json");

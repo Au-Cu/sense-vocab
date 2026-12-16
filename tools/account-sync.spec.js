@@ -539,6 +539,14 @@ test("account startup shows the authenticated local scope before a slow cloud re
   });
   await page.addInitScript(({ key, state }) => {
     localStorage.setItem(key, JSON.stringify(state));
+    window.__accountRootWritesBeforeReady = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (this === localStorage && name === key && !window.__accountReadyElapsed) {
+        window.__accountRootWritesBeforeReady++;
+      }
+      return setItem.call(this, name, value);
+    };
     window.addEventListener("sensevocab:account-ready", () => {
       window.__accountReadyElapsed = performance.now();
     }, { once: true });
@@ -557,6 +565,7 @@ test("account startup shows the authenticated local scope before a slow cloud re
   expect(startup.elapsed).toBeLessThan(3000);
   expect(startup.target).toBe(45);
   expect(startup.status).toBe("mastered");
+  expect(await page.evaluate(() => window.__accountRootWritesBeforeReady)).toBe(0);
   expect(startup.cloudReads).toBe(1);
 });
 
@@ -1153,6 +1162,38 @@ test("guest conflict merge accepts compact cloud roots and verifies both sides",
   expect(progress.some((entry) => /合并两端记录 \d+\/\d+ 条记录/.test(entry.label) && entry.value !== null)).toBe(true);
 });
 
+test("quota pressure keeps other account backup bases intact and scoped", async ({ page }) => {
+  await installFakeCloud(page, { found: false }, {});
+  await page.goto(APP_URL);
+  await waitForAccount(page);
+  const result = await page.evaluate(async ({ key, original }) => {
+    localStorage.setItem(key, original);
+    queueLearningJournalFallback(key, { version: 1, sequence: 1 });
+    await window.SenseVocabApp.flushLearningJournalBackup();
+    compactKnownStateCaches();
+    return {
+      intact: localStorage.getItem(key) === original,
+      durable: window.SenseVocabApp.getLearningJournalStorageStatus().activeBackupDurable,
+    };
+  }, { key: ACCOUNT_KEY + "-other", original: JSON.stringify(makeState(3), null, 2) });
+  expect(result).toEqual({ intact: true, durable: false });
+  await expect(page.locator("#journalStatus")).toHaveText("");
+  const messages = await page.evaluate(async () => {
+    const key = window.SenseVocabApp.getActiveStorageKey();
+    const label = document.querySelector("#journalStatus");
+    learningJournalFallbackStore = {
+      ...learningJournalFallbackStore,
+      async set() { throw new Error("test failure"); },
+    };
+    queueLearningJournalFallback(key, { version: 1, sequence: 2 });
+    const pending = label.textContent;
+    await window.SenseVocabApp.flushLearningJournalBackup();
+    return [pending, label.textContent];
+  });
+  expect(messages[0]).toContain("正在保存");
+  expect(messages[1]).toContain("立即导出");
+});
+
 test("quota-blocked account rounds survive cold reopens and sync the recovered tail", async ({ page, context }) => {
   test.setTimeout(120000);
   const remote = { found: true, revision: 10, state: makeState(3) };
@@ -1191,6 +1232,10 @@ test("quota-blocked account rounds survive cold reopens and sync the recovered t
     await expect(current.locator("#queueProgress")).toHaveText(`${round + 2} / 3`);
     await current.evaluate(() => window.dispatchEvent(new Event("pagehide")));
     await current.evaluate(() => window.SenseVocabApp.flushLearningJournalBackup());
+    expect(await current.evaluate(() =>
+      window.SenseVocabApp.getLearningJournalStorageStatus().activeBackupDurable
+    )).toBe(true);
+    await expect(current.locator("#journalStatus")).toHaveText(/已存入本机备用日志/);
     await expect.poll(() => current.evaluate(async (key) => {
       const store = window.SenseVocabDurableStorage.createIndexedDbBackend({
         databaseName: "sense-vocab-learning-journal-v1", storeName: "journals",

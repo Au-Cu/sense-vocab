@@ -1,6 +1,6 @@
 # Sense Vocab 当前状态
 
-更新时间：2026-11-24（Asia/Hong_Kong；正式版本 `1.16.0`）
+更新时间：2026-12-16（Asia/Hong_Kong；正式版本 `1.17.0`）
 
 本文件只记录会变化的当前快照。长期产品约束见 `PROJECT_CONTEXT.md`，决策与历史原因见 `DECISIONS.md`，正式版本更新记录只见 GitHub Release。
 
@@ -8,18 +8,18 @@
 
 | 项目 | 当前值 |
 | --- | --- |
-| 正式版本 | `1.16.0` |
+| 正式版本 | `1.17.0` |
 | 分支 | `main` |
-| 最新标签 | `v1.16.0` |
+| 最新标签 | `v1.17.0` |
 | 正式域名 | `https://sense-vocab.pages.dev/` |
-| 最近已验证部署 | `https://e253a728.sense-vocab.pages.dev`，已同步正式域名 `https://sense-vocab.pages.dev/`；验证输入 SHA-256 `12124bb68706f0e1c867bef7e18004deca988e69629614df78101acdf5f3e3ac`，产物 SHA-256 `7a9f734c1c9a707855c092ebf38f52245f87724ab8339dbd4bb7261f4d0e7c26`。最终构建及全量回归 339 项通过；两地址各 19 项关键资源与产物哈希一致，正式域名的桌面、手机尺寸和触屏模拟共 3 项游客用例通过。模拟手机不代表实体设备验收。 |
+| 最近已验证部署 | `https://523dbd07.sense-vocab.pages.dev`，正式域名及部署地址各 4 项关键资源哈希一致。验证输入 `1fdd42441bbd11a995de8ee02dd94ae043791c9975f4fe9949c59036f1fb81a6`，产物 `41b0d0649537e0dd9f81061730e35795faf7b56a738c3eb93d56f94f5ab01206`。330 项通过，5 项跳过。 |
 | 最近数据库迁移 | `20261020072404_deduplicate_authoritative_state_mirrors` 已完成远端事务回滚预演、完整门禁，并将 DDL 与追加迁移历史原子应用；权限及生产定义回读通过。新列只描述被省略的等价镜像，旧记录不改写，迁移前后用户最新完整学习状态校验值一致。固定修订读取、CAS、上传会话锁、删除墓碑、完整快照、UTF-8 分片和 64 MiB 边界均保留；没有通过删除历史、降低安全边界或改动自动重试次数来处理问题 |
 | 后台 | `https://sense-vocab.pages.dev/admin.html`，无前台入口 |
 | 工作区 | `D:\Files\sense-vocab-mvp` |
 | 原生研发工作副本 | `D:\Files\sense-vocab-native-dev`，本地分支 `rnd/native-platform`；从最新 `main` 建立，不是第二个正式发布入口 |
 | 本地恢复点 | `D:\Files\sense-vocab-recovery-20261025`；原状态保存在本地分支 `archive/local-pre-reconcile-20261025`，提交 `45e43f9cf3f0a4ed3fdbf4e7e9394d322db21b9d`，离线 bundle 及原始文件哈希均已核验 |
 
-`v1.16.0` 归属于 2026-11-24（Asia/Hong_Kong）发布批次，聚合上次正式发布以来的已验证 Web 更新；正式版本维护记录只见 GitHub Release，不追加 CHANGELOG 或逐日 CURRENT 历史。本次按用户明确要求跳过反馈集中处理，不能据此判断当前反馈队列状态。正式工作区是唯一发布入口；原有 91 个文件条目已经保全和对照，不再作为未完成产品任务反复报告。未完成的原生研发保持隔离，本版本不宣称恢复此前未成功持久化的学习操作。
+正式版本更新记录见 GitHub Release。当前版本为 Web 发布，未进行 iPhone 真机验收。
 
 ## 工作区状态
 

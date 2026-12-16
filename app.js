@@ -551,6 +551,8 @@ let learningSessionCommitOptions = {};
 let learningTransactionRevision = 0;
 const learningJournalCache = new Map();
 const learningJournalFallbacks = new Map();
+const durableJournalRecords = new WeakSet();
+const failedJournalRecords = new WeakSet();
 let learningJournalFallbackStore = null;
 let learningJournalFallbackWrites = Promise.resolve();
 let learningJournalFallbackError = null;
@@ -619,7 +621,10 @@ async function readJsonResponse(response, {
   label = "正在载入",
   background = false,
 } = {}) {
-  const total = Number(response.headers.get("content-length"));
+  // Fetch yields decompressed bytes; a compressed Content-Length cannot
+  // serve as the progress denominator.
+  const total = response.headers.get("content-encoding")
+    ? 0 : Number(response.headers.get("content-length"));
   if (!response.body?.getReader) {
     setBootProgress(0, label);
     const data = await response.json();
@@ -628,13 +633,18 @@ async function readJsonResponse(response, {
   }
 
   const reader = response.body.getReader();
-  const chunks = [];
+  const decoder = new TextDecoder();
+  let text = "";
+  let nextUpdate = 0;
   let received = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    text += decoder.decode(value, { stream: true });
     received += value.byteLength;
+    const now = performance.now();
+    if (now < nextUpdate) continue;
+    nextUpdate = now + 100;
     const hasKnownTotal = Number.isFinite(total) && total > 0;
     const percent = hasKnownTotal
       ? Math.round(Math.min(1, received / total) * 10000) / 100
@@ -648,17 +658,12 @@ async function readJsonResponse(response, {
       setBootProgress(percent, progressCopy);
     }
   }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  chunks.forEach((chunk) => {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  });
-  const text = new TextDecoder().decode(bytes);
+  text += decoder.decode();
+  const data = JSON.parse(text);
   if (!background || document.documentElement.dataset.appReady !== "true") {
     setBootProgress(100, `${label} 100.00%`);
   }
-  return JSON.parse(text);
+  return data;
 }
 
 function validateVocabularyData(data, label) {
@@ -914,7 +919,11 @@ function scheduleVocabularyDetailsPreload() {
   }
   vocabularyPreloadTimer = window.setTimeout(() => {
     vocabularyPreloadTimer = null;
-    if (document.visibilityState === "hidden" || vocabularyBlockingIntent) {
+    if (document.visibilityState === "hidden") {
+      document.addEventListener("visibilitychange", resumeVocabularyPreload);
+      return;
+    }
+    if (vocabularyBlockingIntent) {
       scheduleVocabularyDetailsPreload();
       return;
     }
@@ -922,7 +931,14 @@ function scheduleVocabularyDetailsPreload() {
   }, VOCABULARY_PRELOAD_DELAY_MS);
 }
 
+function resumeVocabularyPreload() {
+  if (document.hidden) return;
+  document.removeEventListener("visibilitychange", resumeVocabularyPreload);
+  scheduleVocabularyDetailsPreload();
+}
+
 function cancelVocabularyDetailsPreload() {
+  document.removeEventListener("visibilitychange", resumeVocabularyPreload);
   if (vocabularyPreloadTimer !== null) {
     window.clearTimeout(vocabularyPreloadTimer);
     vocabularyPreloadTimer = null;
@@ -1068,11 +1084,14 @@ function isWordFullyMastered(wordId) {
   });
 }
 
-function activeSenseKeysForCard(card) {
-  const source = Array.isArray(card?.activeSenseKeys)
+function cardSenseSource(card) {
+  return Array.isArray(card?.activeSenseKeys)
     ? card.activeSenseKeys
     : card?.senseKeys ?? [];
-  return sortSenseKeysByImportance(source);
+}
+
+function activeSenseKeysForCard(card) {
+  return sortSenseKeysByImportance(cardSenseSource(card));
 }
 
 function refreshCardDisplayKeys(card) {
@@ -1335,7 +1354,13 @@ function readStoredState(storageKey) {
   const raw = localStorage.getItem(storageKey);
   if (!raw) return { raw: null, parsed: null };
   try {
-    return { raw, parsed: decodeStorageValue(raw) };
+    const parsed = decodeStorageValue(raw, { retainTimelineRefs: true });
+    const refs = parsed?.__senseVocabTimelineRefs;
+    dashboardTimelineReferenceCache.set(storageKey, {
+      raw, references: refs && typeof refs === "object" && !Array.isArray(refs) ? refs : {},
+    });
+    if (parsed && typeof parsed === "object") delete parsed.__senseVocabTimelineRefs;
+    return { raw, parsed };
   } catch {
     return { raw, parsed: null };
   }
@@ -1520,15 +1545,25 @@ async function loadLearningJournalFallbacks() {
       storeName: "journals",
     });
     const records = await learningJournalFallbackStore.getAll();
-    await Promise.all(records.map(async (record) => {
+    // Digest one cache at a time: encoding several large roots at once
+    // retains all their temporary UTF-8 buffers during a cold start.
+    for (const record of records) {
       if (record?.version !== 1 || record.journal?.version !== 1 ||
           typeof record.storageKey !== "string" ||
-          !isRootStateStorageKey(record.storageKey)) return;
+          !isRootStateStorageKey(record.storageKey)) continue;
       // A committed full-state write invalidates an older backup even if the
       // browser was killed before the asynchronous backup cleanup completed.
-      const hash = await learningJournalBaseHash(localStorage.getItem(record.storageKey));
-      if (hash === record.baseHash) learningJournalFallbacks.set(record.storageKey, record);
-    }));
+      try {
+        const hash = await learningJournalBaseHash(localStorage.getItem(record.storageKey));
+        if (hash === record.baseHash) {
+          durableJournalRecords.add(record);
+          learningJournalFallbacks.set(record.storageKey, record);
+        }
+      } catch (error) {
+        // A single inaccessible root must not prevent recovery of other scopes.
+        learningJournalFallbackError = String(error?.name ?? "StorageError");
+      }
+    }
   } catch (error) {
     learningJournalFallbackError = String(error?.name ?? "StorageError");
   }
@@ -1538,16 +1573,22 @@ function queueLearningJournalFallback(storageKey, journal) {
   const baseRaw = localStorage.getItem(storageKey);
   const record = { version: 1, storageKey, journal };
   learningJournalFallbacks.set(storageKey, record);
+  window.dispatchEvent(new Event("sensevocab:journal-status"));
   learningJournalFallbackWrites = learningJournalFallbackWrites.then(async () => {
     if (!learningJournalFallbackStore) throw new Error("Journal backup storage is unavailable");
     record.baseHash = await learningJournalBaseHash(baseRaw);
     await learningJournalFallbackStore.set(storageKey, record);
+    durableJournalRecords.add(record);
+    window.dispatchEvent(new Event("sensevocab:journal-status"));
     learningJournalFallbackError = null;
     if (learningJournalFallbacks.get(storageKey) === record) {
       window.dispatchEvent(new CustomEvent("sensevocab:journal-durable", { detail: { storageKey } }));
     }
   }).catch((error) => {
+    if (learningJournalFallbacks.get(storageKey) !== record) return;
+    failedJournalRecords.add(record);
     learningJournalFallbackError = String(error?.name ?? "StorageError");
+    window.dispatchEvent(new Event("sensevocab:journal-status"));
     window.dispatchEvent(new CustomEvent("sensevocab:storage-error", {
       detail: { error, storageKey, journal: true, backupFailed: true },
     }));
@@ -1557,6 +1598,7 @@ function queueLearningJournalFallback(storageKey, journal) {
 function clearLearningJournalFallback(storageKey) {
   if (!learningJournalFallbacks.has(storageKey)) return;
   learningJournalFallbacks.delete(storageKey);
+  window.dispatchEvent(new Event("sensevocab:journal-status"));
   learningJournalFallbackWrites = learningJournalFallbackWrites.then(() => (
     learningJournalFallbackStore?.delete(storageKey)
   )).catch((error) => {
@@ -1694,6 +1736,8 @@ function writeLearningJournal(options = {}) {
       localStorage.setItem(key, serialized);
     } catch (error) {
       if (!isStorageQuotaError(error)) throw error;
+      // Never rescan all accounts on each tap once this scope needs IndexedDB.
+      if (learningJournalFallbacks.has(activeStorageKey)) throw error;
       compactKnownStateCaches();
       localStorage.setItem(key, serialized);
     }
@@ -1855,13 +1899,16 @@ function readDashboardSnapshotSidecar(storageKey, bookId, snapshotId) {
   }
 }
 
-function hydrateDashboardSnapshotSidecars(storageKey, candidate) {
+function hydrateDashboardSnapshotSidecars(storageKey, candidate, { preserveEmbedded = false } = {}) {
   const bundledBooks = new Set();
   Object.entries(candidate?.bookStates ?? {}).forEach(([bookId, bookState]) => {
     try {
       const timeline = readDashboardTimeline(storageKey, bookId);
       if (!timeline) return;
-      bookState.dashboardSnapshots = cloneSerializable(timeline);
+      const snapshots = cloneSerializable(timeline);
+      bookState.dashboardSnapshots = preserveEmbedded
+        ? { ...snapshots, ...bookState.dashboardSnapshots }
+        : snapshots;
       bundledBooks.add(bookId);
     } catch {
       // Legacy copies remain usable if one bundled record is unreadable.
@@ -2033,6 +2080,8 @@ function compactKnownStateCaches() {
     }
   }
   keys.forEach((key) => {
+    // The backup references the exact bytes of its root, not just its contents.
+    if (learningJournalFallbacks.has(key)) return;
     const { raw, parsed } = readStoredState(key);
     if (!parsed) return;
     const normalized = normalizeRootState(parsed);
@@ -2053,13 +2102,18 @@ function compactKnownStateCaches() {
   });
 }
 
-function loadState(storageKey = activeStorageKey) {
+function loadState(storageKey = activeStorageKey, { startupRead = false, trackSnapshots = startupRead } = {}) {
   const { raw, parsed } = readStoredState(storageKey);
-  const normalized = normalizeRootState(applyLearningJournal(
-    storageKey,
-    normalizeRootState(parsed ?? createRootState()),
-  ));
+  const base = normalizeRootState(parsed ?? createRootState());
+  const normalized = readLearningJournal(storageKey)
+    ? normalizeRootState(applyLearningJournal(storageKey, base))
+    : base;
   const embeddedSnapshots = hasEmbeddedDashboardSnapshots(normalized);
+  if (startupRead || learningJournalFallbacks.has(storageKey)) {
+    if (embeddedSnapshots && trackSnapshots) markAllDashboardSnapshotsDirty(normalized);
+    hydrateDashboardSnapshotSidecars(storageKey, normalized, { preserveEmbedded: true });
+    return normalized;
+  }
   if (embeddedSnapshots) {
     const allSnapshots = dashboardSnapshotChanges(normalized, true);
     try {
@@ -3768,7 +3822,7 @@ function applyStateToStorage(storageKey, nextState = null, options = {}) {
   dirtyDashboardSnapshots = new Map();
   rootState = nextState
     ? normalizeRootState(cloneSerializable(nextState))
-    : loadState(storageKey);
+    : loadState(storageKey, { startupRead: options.startupRead });
   if (nextState) markAllDashboardSnapshotsDirty(rootState);
   if (navigation && bookById.has(navigation.bookId)) {
     rootState.activeBookId = navigation.bookId;
@@ -3776,7 +3830,7 @@ function applyStateToStorage(storageKey, nextState = null, options = {}) {
   activateBookScope(rootState.activeBookId);
   restoreActiveNavigation(navigation);
   applyWordDeepLink();
-  const persisted = saveState({
+  const persisted = options.startupRead ? true : saveState({
     notify: false,
     stampSync: !nextState,
     syncRelevant: !nextState,
@@ -3847,7 +3901,7 @@ window.SenseVocabApp = {
   getActiveStorageKey: () => activeStorageKey,
   decodeStorageValue,
   getState: cloudStateSnapshot,
-  getGuestState: () => loadState(STORAGE_KEY),
+  getGuestState: (options) => loadState(STORAGE_KEY, options),
   getAccountState: (userId) => loadState(accountStorageKey(userId)),
   hasLearningData: stateHasLearningData,
   isPersistenceSafe,
@@ -3894,6 +3948,9 @@ window.SenseVocabApp = {
   flushLearningJournalBackup: () => learningJournalFallbackWrites,
   getLearningJournalStorageStatus: () => ({
     backupScopes: learningJournalFallbacks.size,
+    activeBackup: learningJournalFallbacks.has(activeStorageKey),
+    activeBackupFailed: failedJournalRecords.has(learningJournalFallbacks.get(activeStorageKey)),
+    activeBackupDurable: durableJournalRecords.has(learningJournalFallbacks.get(activeStorageKey)),
     backupError: learningJournalFallbackError,
   }),
   getCurrentWordContext: () => currentFeedbackContext(),
@@ -3903,6 +3960,10 @@ window.SenseVocabApp = {
       preserveNavigation: true,
     });
   },
+  loadAccountScope: (userId) => applyStateToStorage(accountStorageKey(userId), null, {
+    preserveNavigation: true,
+    startupRead: true,
+  }),
   isTutorialActive: () => Boolean(tutorialRuntime?.active),
   isActiveStatePersisted: () => {
     const { parsed } = readStoredState(activeStorageKey);
@@ -4623,8 +4684,7 @@ function cardProgressCategoryForKey(card, key) {
   return cardProgressCategory(card);
 }
 
-function currentQueueCounts() {
-  const session = ensureTodaySession();
+function currentQueueCounts(session = ensureTodaySession()) {
   const counts = {
     review: { completed: 0, total: 0 },
     new: { completed: 0, total: 0 },
@@ -4638,15 +4698,15 @@ function currentQueueCounts() {
     (session.revealed ? "select" : "hidden");
 
   session.queue.forEach((card, index) => {
-    const keys = activeSenseKeysForCard(card).filter(isKnownSenseKey);
-    const confirmed = new Set(card.confirmedKeys ?? []);
-    keys.forEach((key) => {
+    // Counts are order-independent. Only the current card needs confirmation checks.
+    cardSenseSource(card).forEach((key) => {
+      if (!isKnownSenseKey(key)) return;
       const category = cardProgressCategoryForKey(card, key);
       if (!category) return;
       counts[category].total += 1;
       if (index < progressIndex ||
         (index === progressIndex && progressPhase === "examples") ||
-        (index === progressIndex && confirmed.has(key))) {
+        (index === progressIndex && card.confirmedKeys?.includes(key))) {
         counts[category].completed += 1;
       }
     });
@@ -4655,17 +4715,16 @@ function currentQueueCounts() {
   if (!session.reinforcementAdded) {
     const alreadyReinforced = new Set(session.reinforcedKeys);
     const learningDay = activeLearningDay();
-    const dueReinforcementCount = Object.entries(state.progress).filter(
-      ([key, progress]) => {
-        return isKnownSenseKey(key) &&
-          progress.status === SENSE_STATUS.REINFORCE &&
-          !alreadyReinforced.has(key) &&
-          (
-            !Number.isFinite(progress.dueLearningDay) ||
-            progress.dueLearningDay <= learningDay
-          );
-      },
-    ).length;
+    let dueReinforcementCount = 0;
+    for (const key in state.progress) {
+      const progress = state.progress[key];
+      if (progress?.status !== SENSE_STATUS.REINFORCE ||
+          !Object.hasOwn(state.progress, key) || !isKnownSenseKey(key) ||
+          alreadyReinforced.has(key)) continue;
+      if (!Number.isFinite(progress.dueLearningDay) || progress.dueLearningDay <= learningDay) {
+        dueReinforcementCount++;
+      }
+    }
     counts.reinforcement.total = Math.max(
       counts.reinforcement.total,
       dueReinforcementCount,
@@ -4675,8 +4734,7 @@ function currentQueueCounts() {
   return counts;
 }
 
-function currentStageWordProgress() {
-  const session = ensureTodaySession();
+function currentStageWordProgress(session = ensureTodaySession()) {
   if (session.queue.length === 0) return { current: 0, total: 0 };
 
   const currentIndex = Math.min(
@@ -4686,14 +4744,14 @@ function currentStageWordProgress() {
   const category = cardProgressCategory(session.queue[currentIndex]);
   if (!category) return { current: 0, total: 0 };
 
-  const stageIndexes = session.queue
-    .map((card, index) => cardProgressCategory(card) === category ? index : -1)
-    .filter((index) => index >= 0);
-  const stageIndex = stageIndexes.indexOf(currentIndex);
-  return {
-    current: stageIndex >= 0 ? stageIndex + 1 : 0,
-    total: stageIndexes.length,
-  };
+  let current = 0;
+  let total = 0;
+  session.queue.forEach((card, index) => {
+    if (cardProgressCategory(card) !== category) return;
+    total++;
+    if (index <= currentIndex) current++;
+  });
+  return { current, total };
 }
 
 function currentSenseProgress(counts) {
@@ -6655,14 +6713,14 @@ function dashboardPlannedTargets(bookState, bookWords, dates, unit) {
   return targets;
 }
 
-function dashboardStateHistory(bookState, bookWords, dates) {
+function dashboardStateHistory(bookState, bookWords, dates, entries) {
   const snapshots = bookState.dashboardSnapshots ?? {};
   const bookId = bookIdForState(bookState);
   const snapshotHistory = Object.values(snapshots)
     .filter((entry) => entry?.bookId === bookId && /^\d{4}-\d{2}-\d{2}$/.test(entry.date ?? ""))
     .sort((left, right) => String(left.date).localeCompare(String(right.date)));
   const exactHistory = snapshotHistory.filter((entry) => entry.quality !== "reconstructed");
-  const events = dashboardEventEntries(bookState, bookWords)
+  const events = entries
     .filter((event) => event.from !== event.to)
     .map((event) => ({
       ...event,
@@ -6729,16 +6787,28 @@ function dashboardStateHistory(bookState, bookWords, dates) {
   });
 }
 
-function dashboardPoolSeries(bookState, bookWords, dates, unit, history) {
-  history ??= dashboardStateHistory(bookState, bookWords, dates);
+function dashboardPoolMembership(bookWords, history) {
   const keys = dashboardSenseKeys(bookWords);
+  return history.map((snapshot) => {
+    if (!snapshot) return null;
+    const pools = { [SENSE_STATUS.REINFORCE]: [], [SENSE_STATUS.REVIEW]: [] };
+    for (const key of keys) {
+      const status = snapshot.statuses?.[key];
+      if (status === SENSE_STATUS.REINFORCE || status === SENSE_STATUS.REVIEW) {
+        pools[status].push(key);
+      }
+    }
+    return pools;
+  });
+}
+
+function dashboardPoolSeries(membership, unit) {
   return [SENSE_STATUS.REINFORCE, SENSE_STATUS.REVIEW].map((status) => ({
     key: status,
     label: status === SENSE_STATUS.REINFORCE ? "待强化" : "待复习",
-    values: dates.map((date, index) => {
-      const snapshot = history[index];
-      if (!snapshot) return null;
-      const statusKeys = keys.filter((key) => snapshot.statuses?.[key] === status);
+    values: membership.map((pools) => {
+      if (!pools) return null;
+      const statusKeys = pools[status];
       if (unit === "word") return new Set(statusKeys.map((key) => splitSenseKey(key).wordId)).size;
       return statusKeys.length;
     }),
@@ -6749,8 +6819,7 @@ function bookIdForState(bookState) {
   return Object.entries(rootState?.bookStates ?? {}).find(([, value]) => value === bookState)?.[0] ?? dashboardBookId ?? activeBookId();
 }
 
-function dashboardConversionSeries(bookState, dates) {
-  const events = dashboardEventEntries(bookState, dashboardWords(bookIdForState(bookState)));
+function dashboardConversionSeries(bookState, dates, events) {
   const isReliableOutcome = (event) => event.outcome === true ||
     (event.from !== SENSE_STATUS.REINFORCE && !["reset", "relearn"].includes(event.source));
   const hasReliableConversionEvidence = events.some(isReliableOutcome);
@@ -6781,15 +6850,14 @@ function dashboardConversionSeries(bookState, dates) {
   });
 }
 
-function dashboardHoldSeries(bookState, bookWords, dates, unit = "sense", history) {
-  history ??= dashboardStateHistory(bookState, bookWords, dates);
+function dashboardHoldSeries(bookState, dates, unit, history, membership, events) {
   const snapshots = bookState.dashboardSnapshots ?? {};
   const bookId = bookIdForState(bookState);
   const snapshotHistory = Object.values(snapshots)
     .filter((entry) => entry?.bookId === bookId && /^\d{4}-\d{2}-\d{2}$/.test(entry.date ?? ""))
     .sort((left, right) => String(left.date).localeCompare(String(right.date)));
   const eventsBySense = new Map();
-  dashboardEventEntries(bookState, bookWords).forEach((event) => {
+  events.forEach((event) => {
     if (event.from === event.to || !event.observedAt) return;
     const entries = eventsBySense.get(event.senseId) ?? [];
     entries.push(event);
@@ -6870,7 +6938,7 @@ function dashboardHoldSeries(bookState, bookWords, dates, unit = "sense", histor
         tooltip[index] = `${date}：暂无数据`;
         return null;
       }
-      const keys = dashboardSenseKeys(bookWords).filter((key) => snapshot.statuses?.[key] === status);
+      const keys = membership[index][status];
       const end = endTimestamp(date);
       const validEntries = keys.map((key) => {
         const time = enteredTimestamp(key, status, date, snapshot);
@@ -6908,7 +6976,7 @@ function dashboardHoldSeries(bookState, bookWords, dates, unit = "sense", histor
   });
 }
 
-function dashboardSankeyData(bookState, bookWords, start, end) {
+function dashboardSankeyData(bookState, bookWords, start, end, entries = dashboardEventEntries(bookState, bookWords)) {
   const flows = new Map();
   const uniqueSenseIds = new Set();
   const addFlow = (senseId, from, to) => {
@@ -6924,7 +6992,7 @@ function dashboardSankeyData(bookState, bookWords, start, end) {
     flows.set(flowKey, flow);
   };
 
-  const events = dashboardEventEntries(bookState, bookWords)
+  const events = entries
     .filter((event) => event.date >= start && event.date <= end);
   events.forEach((event) => addFlow(event.senseId, event.from, event.to));
   if (events.length) {
@@ -7252,10 +7320,10 @@ function dashboardEnableSankeyPanZoom(frame, canvas, svg) {
   };
 }
 
-function dashboardRenderSankey(bookState, bookWords, start, end) {
+function dashboardRenderSankey(bookState, bookWords, start, end, entries) {
   dashboardSankeyCleanup?.();
   dashboardSankeyCleanup = null;
-  const data = dashboardSankeyData(bookState, bookWords, start, end);
+  const data = dashboardSankeyData(bookState, bookWords, start, end, entries);
   if (data.insufficient || !data.flows.length) {
     dashboardSetMarkup(
       dashboardSankeyChart,
@@ -7379,20 +7447,22 @@ function renderDashboard() {
     unitLabel,
   );
   dashboardRenderStatusBar(bookState, bookWords, dashboardUnit);
-  const statusHistory = dashboardStateHistory(bookState, bookWords, dates);
-  const pool = dashboardPoolSeries(bookState, bookWords, dates, dashboardUnit, statusHistory);
+  const entries = dashboardEventEntries(bookState, bookWords);
+  const statusHistory = dashboardStateHistory(bookState, bookWords, dates, entries);
+  const membership = dashboardPoolMembership(bookWords, statusHistory);
+  const pool = dashboardPoolSeries(membership, dashboardUnit);
   dashboardRenderLineChart(dashboardPoolChart, dates, pool, dashboardPoolSummary, {
     ariaLabel: "待强化和待复习池数量趋势",
     emptyMessage: "暂无数据",
   });
   dashboardPoolQuality.textContent = "";
-  const conversion = dashboardConversionSeries(bookState, dates);
+  const conversion = dashboardConversionSeries(bookState, dates, entries);
   dashboardRenderLineChart(dashboardConversionChart, dates, conversion, dashboardConversionSummary, {
     ariaLabel: "每日义项转化率",
     emptyMessage: "暂无数据",
   });
   dashboardConversionQuality.textContent = "";
-  const hold = dashboardHoldSeries(bookState, bookWords, dates, dashboardUnit, statusHistory);
+  const hold = dashboardHoldSeries(bookState, dates, dashboardUnit, statusHistory, membership, entries);
   dashboardRenderLineChart(dashboardHoldChart, dates, hold, dashboardHoldSummary, {
     ariaLabel: "池内平均状态保持时间",
     emptyMessage: "暂无数据",
@@ -7402,7 +7472,7 @@ function renderDashboard() {
   if (!dashboardEndDate.value) dashboardEndDate.value = dates.at(-1);
   const start = dashboardStartDate.value;
   const end = dashboardEndDate.value;
-  dashboardRenderSankey(bookState, bookWords, start <= end ? start : end, start <= end ? end : start);
+  dashboardRenderSankey(bookState, bookWords, start <= end ? start : end, start <= end ? end : start, entries);
 }
 
 function applyAccountBootstrapGate() {
@@ -8142,7 +8212,11 @@ function renderWordBrowseNavigation() {
   browseNextWordButton.disabled = !nextWordId;
 }
 
+let senseRenderRevision = 0;
+
 function renderStudy() {
+  senseRenderRevision++;
+  senseList.classList.remove("is-reordering");
   const session = ensureTodaySession();
   const browsing = Boolean(state.wordBrowse);
   if (state.view === "study" && !vocabularyDetailsReady && !browsing) {
@@ -8183,9 +8257,9 @@ function renderStudy() {
     ensureEncounterSnapshot(card);
   }
   const word = currentWord();
-  const counts = currentQueueCounts();
+  const counts = currentQueueCounts(session);
   const senseProgress = currentSenseProgress(counts);
-  const stageWordProgress = currentStageWordProgress();
+  const stageWordProgress = currentStageWordProgress(session);
   const finished = !card;
   const phase = readOnlyHistory
     ? "examples"
@@ -8329,11 +8403,6 @@ function renderStudy() {
     button.classList.toggle("is-confirmed", isConfirmed && !mastered);
     button.classList.toggle("is-mastered", mastered);
     button.classList.toggle("is-collapsible", collapsibleGreen);
-    button.classList.toggle("is-expanded", collapsibleGreen && expanded);
-    if (collapsibleGreen) {
-      button.setAttribute("aria-expanded", String(expanded));
-      button.setAttribute("aria-label", `${sense.meaning}，${expanded ? "收起" : "展开"}详情`);
-    }
 
     const rank = document.createElement("span");
     rank.className = "sense-rank";
@@ -8362,27 +8431,8 @@ function renderStudy() {
     }
     copy.append(meaningLine);
 
-    if (phase === "examples" && (!collapsibleGreen || expanded)) {
-      const definitionGroup = document.createElement("span");
-      definitionGroup.className = "sense-detail-group sense-definition-group";
-      const definition = document.createElement("span");
-      definition.className = "sense-definition";
-      definition.textContent = definitionSentence(sense);
-      const definitionZh = document.createElement("span");
-      definitionZh.className = "sense-definition-zh";
-      definitionZh.textContent = definitionTranslation(sense);
-      definitionGroup.append(definition, definitionZh);
-
-      const exampleGroup = document.createElement("span");
-      exampleGroup.className = "sense-detail-group sense-example-group";
-      const example = document.createElement("span");
-      example.className = "sense-example";
-      example.textContent = exampleSentence(sense);
-      const translation = document.createElement("span");
-      translation.className = "sense-example-zh";
-      translation.textContent = exampleTranslation(sense);
-      exampleGroup.append(example, translation);
-      copy.append(definitionGroup, exampleGroup);
+    if (phase === "examples") {
+      updateSenseDetails(button, copy, sense, !collapsibleGreen || expanded);
     }
 
     button.append(rank, copy);
@@ -10151,7 +10201,40 @@ function markSenseFamiliar(key, options = {}) {
   }
 }
 
-function toggleGreenSenseDetails(key) {
+function updateSenseDetails(button, copy, sense, expanded) {
+  if (button.classList.contains("is-collapsible")) {
+    button.classList.toggle("is-expanded", expanded);
+    button.setAttribute("aria-expanded", String(expanded));
+    button.setAttribute("aria-label", `${sense.meaning}，${expanded ? "收起" : "展开"}详情`);
+  }
+  if (!expanded) {
+    copy.querySelectorAll(".sense-detail-group").forEach(group => group.remove());
+    return;
+  }
+  const definitionGroup = document.createElement("span");
+  definitionGroup.className = "sense-detail-group sense-definition-group";
+  const definition = document.createElement("span");
+  definition.className = "sense-definition";
+  definition.textContent = definitionSentence(sense);
+  const definitionZh = document.createElement("span");
+  definitionZh.className = "sense-definition-zh";
+  definitionZh.textContent = definitionTranslation(sense);
+  definitionGroup.append(definition, definitionZh);
+
+  const exampleGroup = document.createElement("span");
+  exampleGroup.className = "sense-detail-group sense-example-group";
+  const example = document.createElement("span");
+  example.className = "sense-example";
+  example.textContent = exampleSentence(sense);
+  const translation = document.createElement("span");
+  translation.className = "sense-example-zh";
+  translation.textContent = exampleTranslation(sense);
+  exampleGroup.append(example, translation);
+  copy.append(definitionGroup, exampleGroup);
+}
+
+function toggleGreenSenseDetails(item) {
+  const key = item.dataset.key;
   const card = currentCard();
   if (!card || !isKnownSenseKey(key)) return;
   const expanded = new Set(card.expandedMasteredKeys ?? []);
@@ -10161,7 +10244,7 @@ function toggleGreenSenseDetails(key) {
     expanded.add(key);
   }
   card.expandedMasteredKeys = [...expanded];
-  render();
+  updateSenseDetails(item, item.querySelector(".sense-copy"), getSense(key).sense, expanded.has(key));
   saveStateAfterInteractionFrame({
     syncChangeOptions: { changedMaps: [], stampScalars: false },
   });
@@ -10170,6 +10253,7 @@ function toggleGreenSenseDetails(key) {
 function animateSenseMastered(item) {
   if (item.classList.contains("is-confirming")) return;
 
+  const revision = senseRenderRevision;
   const key = item.dataset.key;
   const reducedMotion = prefersReducedMotion();
   const startedAt = performance.now();
@@ -10185,8 +10269,9 @@ function animateSenseMastered(item) {
       revealButton.classList.add("is-mastered");
     }
     const reorder = () => {
+      if (revision !== senseRenderRevision || state.view !== "study") return;
       render();
-      animateSenseReorder(previousLayout, key);
+      if (!reducedMotion) animateSenseReorder(previousLayout, key);
     };
     if (reducedMotion) {
       reorder();
@@ -10195,18 +10280,13 @@ function animateSenseMastered(item) {
     window.setTimeout(reorder, Math.max(0, 100 - (performance.now() - startedAt)));
   };
   if (reducedMotion) {
-    const previousLayout = new Map(
-      [...senseList.querySelectorAll(".sense-item[data-key]")].map((senseItem) => [
-        senseItem.dataset.key,
-        senseItem.getBoundingClientRect(),
-      ]),
-    );
-    commit(previousLayout);
+    commit(null);
     return;
   }
   // One input frame is enough to paint the pressed state. A second frame made
   // large histories feel as if the tap had stalled before the FLIP movement.
   window.requestAnimationFrame(() => {
+    if (revision !== senseRenderRevision || state.view !== "study") return;
     const previousLayout = new Map(
       [...senseList.querySelectorAll(".sense-item[data-key]")].map((senseItem) => [
         senseItem.dataset.key,
@@ -10218,7 +10298,8 @@ function animateSenseMastered(item) {
 }
 
 function animateSenseReorder(previousLayout, selectedKey) {
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const revision = senseRenderRevision;
+  senseList.classList.add("is-reordering");
   const animations = [];
 
   senseList.querySelectorAll(".sense-item[data-key]").forEach((item) => {
@@ -10231,7 +10312,6 @@ function animateSenseReorder(previousLayout, selectedKey) {
     if (Math.abs(offsetX) < 0.5 && Math.abs(offsetY) < 0.5) return;
 
     const selected = item.dataset.key === selectedKey;
-    if (reducedMotion) return;
     animations.push(
       item.animate(
         [
@@ -10258,7 +10338,7 @@ function animateSenseReorder(previousLayout, selectedKey) {
 
   Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
     animations.forEach((animation) => animation.cancel());
-    senseList.classList.remove("is-reordering");
+    if (revision === senseRenderRevision) senseList.classList.remove("is-reordering");
   });
 }
 
@@ -11594,7 +11674,7 @@ senseList.addEventListener("click", (event) => {
     session.cardPhase === "examples" &&
     item.classList.contains("is-collapsible")
   ) {
-    toggleGreenSenseDetails(item.dataset.key);
+    toggleGreenSenseDetails(item);
     return;
   }
   if (session.cardPhase !== "select") return;

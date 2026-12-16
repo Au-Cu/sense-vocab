@@ -3399,11 +3399,14 @@ test("mastered senses collapse, expand on demand, and fully mastered words advan
     fullPage: true,
   });
 
+  const originalButton = await collapsed.first().elementHandle();
   await collapsed.first().click();
+  expect(await originalButton.evaluate(node => node.isConnected)).toBe(true);
   const expanded = page.locator(".sense-item.is-collapsible").first();
   await expect(expanded).toHaveAttribute("aria-expanded", "true");
   await expect(expanded.locator(".sense-detail-group")).toHaveCount(2);
   await expanded.click();
+  expect(await originalButton.evaluate(node => node.isConnected)).toBe(true);
   await expect(page.locator(".sense-item.is-collapsible").first())
     .toHaveAttribute("aria-expanded", "false");
 

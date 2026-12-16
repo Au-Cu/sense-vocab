@@ -1,6 +1,6 @@
 {
   "name": "sense-vocab-mvp",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "private": true,
   "scripts": {
     "build:cloud-client": "esbuild tools/cloud-client-entry.js --bundle --format=iife --platform=browser --target=es2020 --outfile=cloud-client.js",
@@ -21,6 +21,9 @@
     "verify:commercial-release": "node tools/verify-commercial-release.mjs",
     "op:snapshot": "node tools/op-snapshot.mjs",
     "op:freeze": "node tools/op-freeze.mjs",
+    "check": "node tools/verify-targeted.mjs -- -g \"streamed vocabulary preserves|study progress separates|quota pressure keeps|a legacy rewound queue|word pools count existence\"",
+    "check:layout": "node tools/verify-targeted.mjs -- --layout-matrix",
+    "check:release": "npm run op:freeze && npm run verify:release",
     "verify:compact": "node tools/run-compact-command.mjs --",
     "verify:targeted": "node tools/verify-targeted.mjs --",
     "verify:release": "node tools/verify-release.mjs --require-freeze",
