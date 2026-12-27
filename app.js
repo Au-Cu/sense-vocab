@@ -10873,8 +10873,8 @@ const TUTORIAL_HINTS = Object.freeze({
   "her-next": "所有义项都被标为熟悉的新单词将不再出现",
   "abandon-return": "点击这里返回主页",
   "return-home": "点击这里返回主页",
-  more: "点击这里注册/登录/退出账户，或反馈遇到的问题，或重新学习教程",
-  account: "请尽快注册账户，以防数据丢失；若已有账户，请直接登录",
+  more: "点击「更多」，可以管理账户、反馈问题或重学教程",
+  account: "点击「账户」查看登录和同步选项",
 });
 
 function tutorialScopeId() {
@@ -10995,7 +10995,9 @@ function positionTutorialOverlay(options = {}) {
 
   const padding = 8;
   const rect = tutorialVisualRect(target);
+  const clip = studyCardViewport.contains(target) ? studyCardViewport.getBoundingClientRect() : null;
   const geometryKey = [
+    clip?.top, clip?.bottom,
     tutorialRuntime.step,
     viewportWidth,
     viewportHeight,
@@ -11008,9 +11010,9 @@ function positionTutorialOverlay(options = {}) {
   tutorialOverlayGeometryKey = geometryKey;
 
   const left = Math.min(viewportWidth, Math.max(0, rect.left - padding));
-  const top = Math.min(viewportHeight, Math.max(0, rect.top - padding));
+  const top = Math.min(viewportHeight, Math.max(0, rect.top - padding, clip?.top ?? 0));
   const right = Math.max(0, Math.min(viewportWidth, rect.right + padding));
-  const bottom = Math.max(0, Math.min(viewportHeight, rect.bottom + padding));
+  const bottom = Math.max(top, Math.min(viewportHeight, rect.bottom + padding, clip?.bottom ?? viewportHeight));
   const width = Math.max(0, right - left);
   const height = Math.max(0, bottom - top);
 
@@ -11213,7 +11215,7 @@ function finishTutorial() {
   tutorialRuntime = null;
   tutorialOverlay.hidden = true;
   tutorialDoneDialog.hidden = true;
-  localStorage.setItem(tutorialStorageKey(completedScope), "completed");
+  rememberTutorialChoice(completedScope, "completed");
 
   activeStorageKey = realStorageKey;
   rootState = normalizeRootState(realRootState);
@@ -11242,6 +11244,45 @@ function showTutorialCompletedDialog() {
   tutorialDoneDialog.hidden = false;
 }
 
+const tutorialChoices = new Map();
+let tutorialInvitationScope = null;
+
+function rememberTutorialChoice(scope, choice) {
+  tutorialChoices.set(scope, choice);
+  try {
+    localStorage.setItem(tutorialStorageKey(scope), choice);
+  } catch {
+    // A full browser store must not interrupt restoration of the real account.
+  }
+}
+
+function hasTutorialChoice(scope) {
+  if (tutorialChoices.has(scope)) return true;
+  try {
+    return Boolean(localStorage.getItem(tutorialStorageKey(scope)));
+  } catch {
+    return false;
+  }
+}
+
+function showTutorialChoice(firstVisit) {
+  tutorialInvitationScope = firstVisit ? tutorialScopeId() : null;
+  tutorialReplayConfirmDialog.querySelector("h2").textContent =
+    firstVisit ? "要先试学几个单词吗？" : "重新学习教程？";
+  tutorialReplayConfirmDialog.querySelector(".confirm-copy").textContent = firstVisit
+    ? "新手教程不会改变学习记录。也可以稍后从「更多」里的「重学教程」进入。"
+    : "教程会临时进入演示流程，完成后自动返回当前学习记录。";
+  cancelReplayTutorialButton.textContent = firstVisit ? "稍后再说" : "返回";
+  openFloatingDialog(tutorialReplayConfirmDialog, firstVisit ? null : replayTutorialButton);
+  confirmReplayTutorialButton.focus({ preventScroll: true });
+}
+
+function dismissTutorialChoice() {
+  if (tutorialInvitationScope !== null) rememberTutorialChoice(tutorialInvitationScope, "deferred");
+  tutorialInvitationScope = null;
+  closeFloatingDialog(tutorialReplayConfirmDialog);
+}
+
 function automaticTutorialAllowed() {
   return !navigator.webdriver ||
     window.__SENSE_VOCAB_ALLOW_AUTOMATIC_TUTORIAL__ === true;
@@ -11263,7 +11304,11 @@ function maybeStartAutomaticTutorial(delay = TUTORIAL_AUTO_START_DELAY_MS) {
     tutorialAutoWaitScope = scopeId;
     tutorialAutoWaitStartedAt = Date.now();
   }
-  if (localStorage.getItem(tutorialStorageKey(scopeId))) {
+  if (tutorialInvitationScope !== null && tutorialInvitationScope !== scopeId) {
+    tutorialInvitationScope = null;
+    closeFloatingDialog(tutorialReplayConfirmDialog, { force: true });
+  }
+  if (hasTutorialChoice(scopeId)) {
     if (tutorialAutoScheduledScope === scopeId) {
       clearAutomaticTutorialSchedule();
     }
@@ -11285,7 +11330,7 @@ function maybeStartAutomaticTutorial(delay = TUTORIAL_AUTO_START_DELAY_MS) {
       maybeStartAutomaticTutorial();
       return;
     }
-    if (localStorage.getItem(tutorialStorageKey(scopeId))) return;
+    if (hasTutorialChoice(scopeId) || !tutorialReplayConfirmDialog.hidden) return;
 
     const appReady = document.documentElement.dataset.appReady === "true";
     const accountReady =
@@ -11307,12 +11352,12 @@ function maybeStartAutomaticTutorial(delay = TUTORIAL_AUTO_START_DELAY_MS) {
       return;
     }
     if (scopeId === "guest" && initialGuestHadLearningData === true) {
-      localStorage.setItem(tutorialStorageKey(scopeId), "completed");
+      rememberTutorialChoice(scopeId, "completed");
       return;
     }
-    if (!startTutorial()) {
-      maybeStartAutomaticTutorial(TUTORIAL_AUTO_RETRY_MS);
-    }
+    if (state?.view !== "home" || universeSession ||
+        document.querySelector(".modal-backdrop:not([hidden])")) return;
+    showTutorialChoice(true);
   }, Math.max(0, delay));
 }
 
@@ -11538,18 +11583,22 @@ homeFeedbackButton.addEventListener("click", () => {
   window.dispatchEvent(new CustomEvent("sensevocab:open-feedback"));
 });
 replayTutorialButton.addEventListener("click", () => {
-  openFloatingDialog(tutorialReplayConfirmDialog, replayTutorialButton);
+  showTutorialChoice(false);
 });
 confirmReplayTutorialButton.addEventListener("click", () => {
+  const scope = tutorialScopeId();
+  const replay = tutorialInvitationScope === null;
+  tutorialInvitationScope = null;
+  clearAutomaticTutorialSchedule();
   closeFloatingDialog(tutorialReplayConfirmDialog, { force: true });
-  window.requestAnimationFrame(() => startTutorial({ replay: true }));
+  window.requestAnimationFrame(() => {
+    if (tutorialScopeId() === scope) startTutorial({ replay });
+  });
 });
-cancelReplayTutorialButton.addEventListener("click", () => {
-  closeFloatingDialog(tutorialReplayConfirmDialog);
-});
+cancelReplayTutorialButton.addEventListener("click", dismissTutorialChoice);
 tutorialReplayConfirmDialog.addEventListener("click", (event) => {
   if (event.target === tutorialReplayConfirmDialog) {
-    closeFloatingDialog(tutorialReplayConfirmDialog);
+    dismissTutorialChoice();
   }
 });
 savePlanButton.addEventListener("click", savePlan);
@@ -11704,6 +11753,7 @@ returnDialog.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (tutorialRuntime?.active) return;
   if (event.key === "Escape") {
+    if (!tutorialReplayConfirmDialog.hidden) return dismissTutorialChoice();
     if (!resetDialog.hidden) closeResetDialog();
     if (!planDialog.hidden) closePlanDialog();
     if (!returnDialog.hidden) closeReturnDialog();

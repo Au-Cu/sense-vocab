@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:af24a478-0171-5a2a-a108-8c31cf0efd49",
+  "serialNumber": "urn:uuid:01134292-aa0a-52f0-a73e-85626e18fed8",
   "version": 1,
   "metadata": {
     "timestamp": "2026-08-09T00:00:00+08:00",
@@ -17,11 +17,11 @@
     "component": {
       "type": "application",
       "name": "sense-vocab-mvp",
-      "version": "1.17.0",
+      "version": "1.17.1",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "350fd088572373bc81ab1a5fd84f2e48ac27356b1495f5d781180dadeff4dfc1"
+          "content": "57928a8304a4660443cffdc33f26d22a92f048f678ec6329b76879feeacb5824"
         }
       ]
     },

@@ -4777,7 +4777,6 @@ html[data-ui-transition-scope="hierarchy"] .app-main-nav {
 }
 
 .is-tutorial-live-target {
-  position: relative !important;
   z-index: 1002 !important;
 }
 

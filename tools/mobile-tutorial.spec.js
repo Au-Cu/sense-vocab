@@ -61,10 +61,13 @@ async function expectSpotlightContains(page, targetSelector) {
     // Long details may extend above the viewport after scrolling into view.
     // The spotlight, like its masks, covers only the visible intersection.
     const tolerance = 0.5;
+    const viewport = document.querySelector("#studyCardViewport");
+    const clip = viewport.contains(document.querySelector(selector)) ? viewport.getBoundingClientRect() : null;
+    if (clip && (spotlight.top < clip.top - tolerance || spotlight.bottom > clip.bottom + tolerance)) return false;
     return spotlight.left <= Math.max(0, target.left) + tolerance &&
-      spotlight.top <= Math.max(0, target.top) + tolerance &&
+      spotlight.top <= Math.max(0, target.top, clip?.top ?? 0) + tolerance &&
       spotlight.right + tolerance >= Math.min(document.documentElement.clientWidth, target.right) &&
-      spotlight.bottom + tolerance >= Math.min(document.documentElement.clientHeight, target.bottom);
+      spotlight.bottom + tolerance >= Math.min(document.documentElement.clientHeight, target.bottom, clip?.bottom ?? Infinity);
   }, targetSelector)).toBe(true).catch(async (error) => {
     error.message += "\nGeometry: " + JSON.stringify(await page.evaluate((selector) => ({
       spotlight: document.querySelector("#tutorialSpotlight")?.getBoundingClientRect().toJSON(),
@@ -127,6 +130,23 @@ test("mobile home stays compact, searches words, and opens the heatmap at the la
   await expect(page.locator("#wordListEmpty")).toBeVisible();
 });
 
+test("first visit can defer the tutorial and reopen it from More", async ({ page }) => {
+  await page.addInitScript(() => { window.__SENSE_VOCAB_ALLOW_AUTOMATIC_TUTORIAL__ = true; });
+  await page.goto(APP_URL);
+  await waitForApp(page);
+  await expect(page.locator("#tutorialOverlay")).toBeHidden();
+  await page.getByRole("button", { name: "稍后再说" }).click({ timeout: 5000 });
+  await expect(page.locator("#tutorialReplayConfirmDialog")).toBeHidden();
+  await page.reload();
+  await waitForApp(page);
+  await page.evaluate(() => maybeStartAutomaticTutorial(0));
+  await expect(page.locator("#tutorialReplayConfirmDialog")).toBeHidden();
+  await page.locator("#globalSettingsNavButton").click();
+  await page.locator("#replayTutorialButton").click();
+  await page.locator("#confirmReplayTutorialButton").click();
+  await expectSpotlightContains(page, "#planButton");
+});
+
 test("the first-run tutorial retries after a transient account conflict", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.clear();
@@ -142,9 +162,8 @@ test("the first-run tutorial retries after a transient account conflict", async 
 
   await page.goto(APP_URL);
   await waitForApp(page);
-  await expect(page.locator("#tutorialOverlay")).toBeVisible({
-    timeout: 4_000,
-  });
+  await expect(page.locator("#tutorialOverlay")).toBeHidden();
+  await page.locator("#confirmReplayTutorialButton").click({ timeout: 4_000 });
   await expectHint(page, "点击这里选择词书和每日计划");
   await expectSpotlightContains(page, "#planButton");
 });
@@ -173,9 +192,8 @@ test("stalled account startup safely falls back before enabling home interaction
   ));
   await expect(page.locator("#planButton")).toBeEnabled();
 
-  await expect(page.locator("#tutorialOverlay")).toBeVisible({
-    timeout: 5_000,
-  });
+  await expect(page.locator("#tutorialOverlay")).toBeHidden();
+  await page.locator("#confirmReplayTutorialButton").click({ timeout: 5_000 });
   await expectHint(page, "点击这里选择词书和每日计划");
   await expectSpotlightContains(page, "#planButton");
   await expect(page.locator("html")).toHaveAttribute("data-account-ready", "true");
@@ -223,6 +241,7 @@ test("tutorial plan cancellation stays covered and cannot strand the overlay", a
 });
 
 test("the guided tutorial is complete and never mutates real learning data", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.addInitScript(() => {
     // Leave a stable geometry observation window after the reveal animation.
     window.__SENSE_VOCAB_TUTORIAL_WAIT_MS__ = 1800;
@@ -278,7 +297,7 @@ test("the guided tutorial is complete and never mutates real learning data", asy
   await expectSpotlightContains(page, "#planButton");
   const firstTipBox = await page.locator("#tutorialTip").boundingBox();
   expect(firstTipBox.x).toBeGreaterThanOrEqual(0);
-  expect(firstTipBox.x + firstTipBox.width).toBeLessThanOrEqual(390);
+  expect(firstTipBox.x + firstTipBox.width).toBeLessThanOrEqual(page.viewportSize().width);
   await page.locator("#planButton").click();
   await page.locator("#planButton").evaluate((element) => {
     element.style.removeProperty("transform");
@@ -290,7 +309,7 @@ test("the guided tutorial is complete and never mutates real learning data", asy
   await expectHint(page, "请先尽可能回忆其所有含义");
   await expectSpotlightContains(page, "#revealButton");
   const studyPanelBox = await page.locator("#studyPanel").boundingBox();
-  expect(Math.abs(844 - (studyPanelBox.y + studyPanelBox.height))).toBeLessThanOrEqual(10);
+  expect(Math.abs(page.viewportSize().height - (studyPanelBox.y + studyPanelBox.height))).toBeLessThanOrEqual(10);
   await expectHint(page, "点击单词卡片展开详细内容");
   await page.locator("#revealButton").click();
 
@@ -344,9 +363,9 @@ test("the guided tutorial is complete and never mutates real learning data", asy
   await page.locator("#exitStudyButton").click();
   await expectHint(page, "点击这里返回主页");
   await page.locator("#returnHomeButton").click();
-  await expectHint(page, "点击这里注册/登录/退出账户");
+  await expectHint(page, "点击「更多」");
   await page.locator("#globalSettingsNavButton").click();
-  await expectHint(page, "请尽快注册账户");
+  await expectHint(page, "点击「账户」");
   await page.screenshot({
     path: "test-results/tutorial-account-mobile.png",
     fullPage: true,

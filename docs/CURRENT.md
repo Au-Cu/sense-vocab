@@ -1,6 +1,6 @@
 # Sense Vocab 当前状态
 
-更新时间：2026-12-16（Asia/Hong_Kong；正式版本 `1.17.0`）
+更新时间：2026-12-28（Asia/Hong_Kong；正式版本 `1.17.1`）
 
 本文件只记录会变化的当前快照。长期产品约束见 `PROJECT_CONTEXT.md`，决策与历史原因见 `DECISIONS.md`，正式版本更新记录只见 GitHub Release。
 
@@ -8,11 +8,11 @@
 
 | 项目 | 当前值 |
 | --- | --- |
-| 正式版本 | `1.17.0` |
+| 正式版本 | `1.17.1` |
 | 分支 | `main` |
-| 最新标签 | `v1.17.0` |
+| 最新标签 | `v1.17.1` |
 | 正式域名 | `https://sense-vocab.pages.dev/` |
-| 最近已验证部署 | `https://523dbd07.sense-vocab.pages.dev`，正式域名及部署地址各 4 项关键资源哈希一致。验证输入 `1fdd42441bbd11a995de8ee02dd94ae043791c9975f4fe9949c59036f1fb81a6`，产物 `41b0d0649537e0dd9f81061730e35795faf7b56a738c3eb93d56f94f5ab01206`。330 项通过，5 项跳过。 |
+| 最近已验证部署 | `https://2cedb83b.sense-vocab.pages.dev`，正式域名和独立部署各 3 项资源核验一致。产物 `6f6bc3da47946a7950bf4c2861088cc7e427805101f3a35fdb33e5a647d25133`；版本等价验证复用 331 通过、5 跳过。 |
 | 最近数据库迁移 | `20261020072404_deduplicate_authoritative_state_mirrors` 已完成远端事务回滚预演、完整门禁，并将 DDL 与追加迁移历史原子应用；权限及生产定义回读通过。新列只描述被省略的等价镜像，旧记录不改写，迁移前后用户最新完整学习状态校验值一致。固定修订读取、CAS、上传会话锁、删除墓碑、完整快照、UTF-8 分片和 64 MiB 边界均保留；没有通过删除历史、降低安全边界或改动自动重试次数来处理问题 |
 | 后台 | `https://sense-vocab.pages.dev/admin.html`，无前台入口 |
 | 工作区 | `D:\Files\sense-vocab-mvp` |
