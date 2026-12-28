@@ -199,7 +199,6 @@ test("approved feedback change set retains field-level rights evidence", () => {
   );
   expect(manifest.review.status).toBe("approved");
   expect(ledger.decision).toBe("CLEARED");
-  expect(ledger.historicalGlobalCommercialGate).toContain("BLOCKED");
   expect(ledger.rows).toHaveLength(ledger.rowCount);
   for (const row of ledger.rows) {
     expect(row).toMatchObject({
@@ -247,7 +246,6 @@ test("approved 2026-08-13 feedback batch preserves identities and rights", () =>
   });
   expect(ledger).toMatchObject({
     decision: "CLEARED",
-    historicalGlobalCommercialGate: "BLOCKED outside this change set",
     rowCount: 81,
   });
   expect(ledger.rows.every((row) => row.risk === "CLEARED")).toBe(true);

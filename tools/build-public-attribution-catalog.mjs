@@ -6,11 +6,6 @@ import { fileURLToPath } from "node:url";
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(toolsDir, "..");
 const bundlePath = path.join(rootDir, "data", "vocabulary-bundle.json");
-const rightsSummaryPath = path.join(
-  rootDir,
-  "data",
-  "content-rights-ledger-summary.json",
-);
 const outputPath = path.join(rootDir, "data", "public-attributions.json");
 
 function sha256(value) {
@@ -102,7 +97,6 @@ function finalizeAssets(map) {
 
 const bundleBytes = await readFile(bundlePath);
 const bundle = JSON.parse(bundleBytes.toString("utf8"));
-const rightsSummary = JSON.parse(await readFile(rightsSummaryPath, "utf8"));
 const audioAssets = new Map();
 const exampleAssets = new Map();
 const unresolved = {
@@ -262,7 +256,6 @@ const catalog = {
     semcorUnresolved: unresolved.semcor.length,
     quotationUnresolved: unresolved.quotation.length,
     semanticUnresolved: unresolved.semantic.length,
-    commercialReleaseBlockers: rightsSummary.counts?.BLOCKER ?? null,
   },
   notices: {
     wordnet: {

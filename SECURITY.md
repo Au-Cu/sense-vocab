@@ -10,7 +10,7 @@
 - 反馈和公告图片保存在私有或受控 Storage 路径；客户端限制数量、格式、像素与体积并重新编码。
 - 公告发布要求权利基础、作者或授权、人物同意依据、AI 来源与人工复核；下架采用“标记下架 → 删除 Storage → 完成审计”的顺序。
 - CSP、HSTS、禁止嵌入、MIME 嗅探防护和最小浏览器权限已配置。
-- `npm run audit:supabase-security` 生成 `data/supabase-security-audit.json`；`npm run verify:commercial-release` 将关键安全缺口纳入商业发行门禁。
+- `npm run audit:supabase-security` 生成安全报告；`npm run verify:public-distribution` 检查报告、协议登记及许可材料，不能替代线上权限验证。
 
 ## 部署前验收
 

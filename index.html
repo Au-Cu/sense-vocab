@@ -8,7 +8,7 @@
     <link rel="icon" href="./assets/app-icon-zoomed.png" />
     <script src="./ui-theme.js?v=20261123-1"></script>
     <script src="./platform/durable-storage.js?v=20261010-1"></script>
-    <link rel="stylesheet" href="./styles.css?v=20261227-1" />
+    <link rel="stylesheet" href="./styles.css?v=20261228-1" />
   </head>
   <body aria-busy="true">
     <div class="boot-screen" id="bootScreen" role="status" aria-live="polite" aria-atomic="true">
@@ -707,19 +707,6 @@
                   pattern="[0-9]{6,8}"
                 />
               </label>
-              <label class="plan-field" id="invitationCodeField" for="invitationCode" hidden>
-                <span>邀请码（选填）</span>
-                <input
-                  class="number-input invitation-input"
-                  id="invitationCode"
-                  name="invitation-code"
-                  type="text"
-                  maxlength="20"
-                  autocomplete="off"
-                  autocapitalize="characters"
-                  spellcheck="false"
-                />
-              </label>
               <div class="registration-consents" id="registrationConsents" hidden>
                 <label class="consent-check">
                   <input id="registerTermsConsent" type="checkbox" />
@@ -805,16 +792,6 @@
             <div class="account-user-copy">
               <strong id="accountEmailLabel"></strong>
               <span class="account-sync-copy" id="accountSyncStatus">云端记录已同步</span>
-            </div>
-            <div class="account-membership-summary">
-              <div>
-                <span>会员到期日</span>
-                <strong id="accountMembershipExpiry">读取中</strong>
-              </div>
-              <div>
-                <span>邀请码</span>
-                <strong id="accountInviteCode">读取中</strong>
-              </div>
             </div>
             <div class="account-action-list">
               <button class="secondary-button" id="logoutButton" type="button">退出账户</button>
@@ -1034,7 +1011,7 @@
         >
           <h2 id="registrationWelcomeTitle">注册成功</h2>
           <p class="confirm-title" id="registrationWelcomeMessage"></p>
-          <p class="confirm-copy">已赠送 21 天会员；使用有效邀请码时，双方再各得 14 天。</p>
+          <p class="confirm-copy">学习功能永久免费。</p>
           <button class="primary-button" id="closeRegistrationWelcomeButton" type="button">
             确认
           </button>
@@ -1100,12 +1077,12 @@
     <div class="modal-layer" id="modalLayer"></div>
 
     <script src="./cloud-config.js?v=20260728-2"></script>
-    <script src="./legal-config.js?v=20260809-1"></script>
-    <script src="./cloud-client.js?v=20261020-1"></script>
+    <script src="./legal-config.js?v=20261228-1"></script>
+    <script src="./cloud-client.js?v=20261228-1"></script>
     <script src="./sync-state.js?v=20261017-2"></script>
     <script src="./dashboard-storage.js?v=20261018-1"></script>
     <script src="./word-universe.js?v=20261124-2"></script>
-    <script src="./app.js?v=20261227-1"></script>
-    <script src="./account.js?v=20261214-2"></script>
+    <script src="./app.js?v=20261228-1"></script>
+    <script src="./account.js?v=20261228-1"></script>
   </body>
 </html>

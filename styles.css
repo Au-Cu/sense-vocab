@@ -4191,37 +4191,6 @@ html[data-ui-transition-scope="hierarchy"] .app-main-nav {
   overflow-wrap: anywhere;
 }
 
-.account-membership-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  background: var(--line);
-}
-
-.account-membership-summary > div {
-  min-width: 0;
-  display: grid;
-  gap: 5px;
-  background: var(--surface);
-  padding: 12px;
-}
-
-.account-membership-summary span {
-  color: var(--muted);
-  font-size: 0.76rem;
-}
-
-.account-membership-summary strong {
-  overflow-wrap: anywhere;
-  color: var(--accent-strong);
-}
-
-.account-membership-summary strong.is-expired {
-  color: #b42318;
-}
-
 .account-sync-copy {
   color: var(--muted);
   font-size: 0.84rem;
@@ -5311,10 +5280,6 @@ html[data-ui-transition-scope="hierarchy"] .app-main-nav {
     width: calc(100vw - 24px);
     padding: 10px 12px;
     font-size: 0.84rem;
-  }
-
-  .account-membership-summary {
-    grid-template-columns: 1fr;
   }
 
   .modal-backdrop.has-conflict .account-dialog {

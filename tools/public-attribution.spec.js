@@ -27,7 +27,6 @@ test("public attribution catalog covers every traceable runtime audio and exampl
   );
   const bundle = JSON.parse(bundleBytes.toString("utf8"));
   const catalog = readJson("data/public-attributions.json");
-  const rightsSummary = readJson("data/content-rights-ledger-summary.json");
   expect(catalog.bundleSha256).toBe(
     crypto.createHash("sha256").update(bundleBytes).digest("hex"),
   );
@@ -95,7 +94,6 @@ test("public attribution catalog covers every traceable runtime audio and exampl
     semcorUnresolved: unresolved.semcor,
     quotationUnresolved: unresolved.quotation,
     semanticUnresolved: unresolved.semantic,
-    commercialReleaseBlockers: rightsSummary.counts.BLOCKER,
   });
   expect(catalog.notices.wordnet.copyright).toContain(
     "Copyright 2006 by Princeton University",

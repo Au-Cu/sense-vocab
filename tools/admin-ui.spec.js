@@ -745,16 +745,10 @@ test("the admin dashboard renders metrics, user details, and feedback", async ({
   await expect(page.locator("#userDetailDialog")).toBeVisible();
   await expect(page.locator("#userDetailGrid")).toContainText("每日新学计划");
   await expect(page.locator("#userDetailGrid")).toContainText("雅思词汇");
-  await expect(page.locator("#userDetailGrid")).toContainText("会员到期日");
+  await expect(page.locator("#userDetailGrid")).not.toContainText("会员到期日");
   await expect(page.locator("#userDetailGrid")).not.toContainText("学习记录");
   await expect(page.locator("#userSenseStatus")).toContainText("已掌握");
-  await expect(page.locator("#membershipDaysInput")).toHaveValue("64");
-  await page.locator("#membershipDaysInput").fill("70");
-  await page.locator("#setMembershipButton").click();
-  await expect.poll(async () => page.evaluate(() => {
-    return window.__fakeAdmin.membershipUpdates;
-  })).toEqual([{ userId: "user-1", days: 70 }]);
-  await expect(page.locator("#adminMessage")).toContainText("延长 6 天");
+  await expect(page.locator("#membershipDaysInput, #setMembershipButton")).toHaveCount(0);
   await page.locator("#closeUserDetailButton").click();
 
   await page.locator("#feedbackTab").click();
@@ -844,10 +838,7 @@ test("the admin dashboard renders metrics, user details, and feedback", async ({
     return page.evaluate(() => window.__fakeAdmin.deletedAnnouncements);
   }).toEqual(["11111111-1111-4111-8111-111111111111"]);
 
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.locator("#extendAllMembershipsButton").click();
-  await expect.poll(async () => page.evaluate(() => window.__fakeAdmin.extendAllCalls))
-    .toBe(1);
+  await expect(page.locator("#extendAllMembershipsButton")).toHaveCount(0);
 });
 
 test("compliance issues render as colored cards and append historical snapshots", async ({

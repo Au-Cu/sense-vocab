@@ -130,6 +130,23 @@ test("mobile home stays compact, searches words, and opens the heatmap at the la
   await expect(page.locator("#wordListEmpty")).toBeVisible();
 });
 
+test("audio keeps the existing pronunciation source ahead of synthetic voices", async ({ page }) => {
+  await page.goto(APP_URL);
+  await waitForApp(page);
+  const result = await page.evaluate(() => {
+    const spoken = [], requests = [];
+    window.Audio = class { constructor(url) { requests.push(url); } play() { return Promise.resolve(); } };
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window, "speechSynthesis", { value: {
+      getVoices: () => [{ lang: "en-US", localService: true }],
+      cancel() {}, speak(value) { spoken.push(value); },
+    } });
+    playWordAudio({ word: "first" });
+    return [spoken.length, requests.length, requests[0]?.includes("audio=first")];
+  });
+  expect(result).toEqual([0, 1, true]);
+});
+
 test("first visit can defer the tutorial and reopen it from More", async ({ page }) => {
   await page.addInitScript(() => { window.__SENSE_VOCAB_ALLOW_AUTOMATIC_TUTORIAL__ = true; });
   await page.goto(APP_URL);

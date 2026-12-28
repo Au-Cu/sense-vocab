@@ -18,7 +18,7 @@
     "verify:rights-ledger": "node tools/build-content-rights-ledger.mjs --check",
     "build:third-party-compliance": "node tools/generate-third-party-compliance.mjs",
     "audit:supabase-security": "node tools/audit-supabase-security.mjs",
-    "verify:commercial-release": "node tools/verify-commercial-release.mjs",
+    "verify:public-distribution": "node tools/verify-public-distribution.mjs",
     "op:snapshot": "node tools/op-snapshot.mjs",
     "op:freeze": "node tools/op-freeze.mjs",
     "check": "node tools/verify-targeted.mjs -- -g \"streamed vocabulary preserves|study progress separates|quota pressure keeps|a legacy rewound queue|word pools count existence\"",

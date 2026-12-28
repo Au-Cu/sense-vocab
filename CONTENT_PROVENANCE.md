@@ -6,7 +6,7 @@
 
 本项目共有 6,607 个单词、10,235 个义项。`data/content-rights-ledger.jsonl` 是逐义项、逐字段的权利台账；`data/content-rights-ledger-summary.json` 是机器可读汇总。台账记录内容哈希、来源 ID、作者或权利人、许可证、直接链接、获取日期、证据哈希、处理状态和未解决问题。
 
-台账存在 `BLOCKER` 或 `HIGH` 时，`npm run verify:commercial-release` 必须失败。该门禁只判断仓库证据是否达到商业发行标准，不替代权利人授权、外部律师意见或主管部门决定。
+按 D-032 审查免费公开分发与具体变更；旧版商业结论仅留档。`npm run verify:public-distribution` 只检查技术证据，不代表全库许可。
 
 ## 身份兼容边界
 
@@ -36,7 +36,7 @@ Wiktionary/Kaikki 记录保存词条页、编辑历史页、版权页、贡献�
 
 软件或数据集许可证与单条内容权利分别记录。模型架构、权重、训练数据和生成输出不得因其中一层为开放许可证而合并推定可商用。许可证全文或必须保留的声明见 `THIRD_PARTY_NOTICES.md` 和生成的 `THIRD_PARTY_LICENSES.md`。
 
-2,845 条 `exampleSource=semcor` 的例句已从 WordNet 归因中分离：台账明确标记 `semcor-commercial-rights-unverified`，作者和许可证保持未知并阻断商业发行，除非取得适用于这些句子原文的商业再分发授权或依法完成等价内容替换。WordNet 3.0 许可不得自动覆盖 SemCor/Brown Corpus 原文。
+当前 2,820 条 `exampleSource=semcor` 例句单独归因。保留历史标识 `semcor-commercial-rights-unverified`；作者和原文再分发依据仍待核实。WordNet 3.0 许可不得自动覆盖 SemCor/Brown Corpus 原文。
 
 ### 历史来源隔离
 

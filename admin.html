@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex,nofollow,noarchive" />
     <title>后台管理</title>
-    <link rel="stylesheet" href="./admin.css?v=20261014-3" />
+    <link rel="stylesheet" href="./admin.css?v=20261228-1" />
   </head>
   <body>
     <main class="admin-shell">
@@ -15,9 +15,6 @@
           <h1>后台管理</h1>
         </div>
         <div class="admin-header-actions" id="adminHeaderActions" hidden>
-          <button class="admin-button secondary" id="extendAllMembershipsButton" type="button">
-            全体会员延长 7 天
-          </button>
           <button class="admin-button secondary" id="refreshAdminButton" type="button">
             刷新数据
           </button>
@@ -534,26 +531,6 @@
         </button>
       </div>
       <div class="detail-grid" id="userDetailGrid"></div>
-      <section class="membership-control">
-        <div>
-          <h3>会员设置</h3>
-          <p>设置剩余会员天数，只能延长，不能缩短。</p>
-        </div>
-        <div class="membership-control-row">
-          <input
-            id="membershipDaysInput"
-            type="number"
-            min="0"
-            max="36500"
-            step="1"
-            inputmode="numeric"
-            aria-label="剩余会员天数"
-          />
-          <button class="admin-button primary" id="setMembershipButton" type="button">
-            保存会员时长
-          </button>
-        </div>
-      </section>
       <section class="detail-status-section">
         <h3>义项状态</h3>
         <div class="detail-status-grid" id="userSenseStatus"></div>
@@ -868,7 +845,7 @@
     </dialog>
 
     <script src="./cloud-config.js?v=20260729-2"></script>
-    <script src="./cloud-client.js?v=20261020-1"></script>
-    <script src="./admin.js?v=20261014-3"></script>
+    <script src="./cloud-client.js?v=20261228-1"></script>
+    <script src="./admin.js?v=20261228-1"></script>
   </body>
 </html>

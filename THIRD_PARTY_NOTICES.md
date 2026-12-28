@@ -29,7 +29,7 @@
 - 官方许可：<https://wordnet.princeton.edu/license-and-commercial-use>
 - 必须保留：`WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved.`
 - 许可证允许使用、复制、修改和分发，但要求在全部软件、数据库和文档副本中保留版权、许可条件与免责声明；不得将 Princeton 名称用于相关广告或宣传。
-- 2,845 条标记为 SemCor 的例句不再按 WordNet 许可归因；其作者和商业再分发许可仍未知，当前全部保持阻断。
+- 2,820 条标记为 SemCor 的例句不按 WordNet 许可归因；其作者和原文再分发依据仍待核实。
 
 ## Open Multilingual Wordnet
 

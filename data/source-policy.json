@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "policyDate": "2026-07-29",
+  "policyDate": "2026-12-28",
   "compatibilityRule": "Existing book membership, word order, word IDs and sense IDs are immutable unless an explicit progress migration has been designed and tested.",
   "sources": {
     "kaoyan-source.json": {
@@ -13,11 +13,11 @@
         "new content generation",
         "commercial publication"
       ],
-      "reason": "The historical source has no documented commercial rights chain. It is not copied into the public web release."
+      "reason": "Public redistribution and derivative use are unverified. Excluded from public builds."
     },
     "vocabulary-bundle.json": {
       "status": "compatibility-frozen",
-      "notes": "Published temporarily for the free beta. Text items identified by content-rights-audit.json still require licensing or independent rewriting before paid release."
+      "notes": "Free learning only. Unverified fields need independent evidence or rewriting before reuse."
     },
     "Wikimedia Commons audio": {
       "status": "rights-enrichment-in-progress",
@@ -25,17 +25,17 @@
         "free beta pronunciation playback"
       ],
       "prohibitedUses": [
-        "paid release before per-file author, license and source-page verification"
+        "additional distribution before per-file author, license and source-page verification"
       ],
       "notes": "Existing links are retained to avoid feature loss. tools/enrich-audio-rights.mjs supplements per-file metadata from the official Commons API when network access is available."
     },
     "dict.youdao.com/dictvoice": {
       "status": "temporary-compatibility-only",
       "permittedUses": [
-        "free beta pronunciation fallback while a commercially cleared replacement is evaluated"
+        "legacy pronunciation fallback after dedicated recordings and local English voices"
       ],
       "prohibitedUses": [
-        "paid commercial release without written permission"
+        "expanded usage without verified service permission"
       ],
       "notes": "Retained because removing it caused pronunciation coverage to regress. Browser speech synthesis remains the final fallback."
     },
@@ -50,7 +50,7 @@
         "Chinese-to-English maintenance translation only when no licensed local model supports that direction"
       ],
       "prohibitedUses": [
-        "paid commercial content generation without a formal provider agreement"
+        "expanded usage without a formal provider agreement"
       ],
       "notes": "English-to-Chinese maintenance translation has been replaced by the licensed local Argos/OPUS model."
     }

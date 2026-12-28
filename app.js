@@ -561,13 +561,6 @@ const dashboardTimelineCache = new Map();
 const dashboardTimelineReferenceCache = new Map();
 let studyHierarchyOrigin = null;
 let wordListHierarchyOrigin = null;
-let membershipAccess = {
-  loggedIn: false,
-  active: true,
-  pending: false,
-  expiresAt: null,
-};
-
 const RESOURCE_TIMEOUT_MS = 24000;
 
 function setBootProgress(value, label = "") {
@@ -4666,12 +4659,6 @@ function todayPlanCounts() {
   };
 }
 
-function membershipAllowsStudy() {
-  return !membershipAccess.loggedIn ||
-    membershipAccess.pending ||
-    membershipAccess.active;
-}
-
 function cardProgressCategory(card) {
   if (card?.type === "review") return "review";
   if (card?.type === "reinforcement") return "reinforcement";
@@ -4765,9 +4752,6 @@ function currentSenseProgress(counts) {
 }
 
 function studyButtonState() {
-  if (!membershipAllowsStudy()) {
-    return { label: "会员已到期", disabled: true };
-  }
   if (!hasPlan()) {
     return { label: "开始学习", disabled: true };
   }
@@ -4796,7 +4780,6 @@ function studyButtonState() {
 
 function canStartAdvanceStudy() {
   if (
-    !membershipAllowsStudy() ||
     !hasPlan() ||
     scheduleDeltaDays() > 0 ||
     availableNewWordCount() === 0
@@ -8551,7 +8534,7 @@ async function startStudy(event) {
   const transitionOrigin = getUiTransitionOrigin(event?.currentTarget);
   const tutorialStart =
     tutorialRuntime?.active && tutorialRuntime.step === "start";
-  if (!tutorialStart && (!membershipAllowsStudy() || !hasPlan())) return;
+  if (!tutorialStart && !hasPlan()) return;
   if (!await ensureVocabularyDetailsReady("study")) return;
   if (tutorialStart) {
     beginTutorialStudy();
@@ -11790,18 +11773,6 @@ document.addEventListener("visibilitychange", () => {
     maybeStartAutomaticTutorial();
   }
 });
-window.addEventListener("sensevocab:membership", (event) => {
-  const next = {
-    loggedIn: Boolean(event.detail?.loggedIn),
-    active: event.detail?.active !== false,
-    pending: Boolean(event.detail?.pending),
-    expiresAt: event.detail?.expiresAt ?? null,
-  };
-  const changed = Object.entries(next).some(([key, value]) => membershipAccess[key] !== value);
-  membershipAccess = next;
-  if (state && changed) render();
-});
-
 // A failed account script otherwise leaves the account gate closed forever.
 let accountScriptRetryAttempted = false;
 window.addEventListener("error", (event) => {

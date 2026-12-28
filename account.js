@@ -45,8 +45,6 @@
   const accountPassword = document.querySelector("#accountPassword");
   const accountOtpField = document.querySelector("#accountOtpField");
   const accountOtp = document.querySelector("#accountOtp");
-  const invitationCodeField = document.querySelector("#invitationCodeField");
-  const invitationCode = document.querySelector("#invitationCode");
   const registrationConsents = document.querySelector("#registrationConsents");
   const registerTermsConsent = document.querySelector("#registerTermsConsent");
   const registerCrossBorderConsent = document.querySelector("#registerCrossBorderConsent");
@@ -62,8 +60,6 @@
   const resendOtpButton = document.querySelector("#resendOtpButton");
   const accountEmailLabel = document.querySelector("#accountEmailLabel");
   const accountSyncStatus = document.querySelector("#accountSyncStatus");
-  const accountMembershipExpiry = document.querySelector("#accountMembershipExpiry");
-  const accountInviteCode = document.querySelector("#accountInviteCode");
   const accountMessage = document.querySelector("#accountMessage");
   const syncNowButton = document.querySelector("#syncNowButton");
   const logoutButton = document.querySelector("#logoutButton");
@@ -284,9 +280,6 @@
   let pendingFeedbackRequest = false;
   let pendingConsentSession = null;
   let consentBusy = false;
-  let accountProfile = null;
-  let accountProfileUserId = null;
-  let profileRefreshRequest = null;
   let notificationsBusy = false;
   let notificationSnapshot = { authenticated: false, unreadCount: 0, items: [] };
   let localQuotaWarning = false;
@@ -1114,79 +1107,6 @@
     }).format(date);
   }
 
-  function announceMembership(profile = null, options = {}) {
-    const loggedIn = Boolean(currentUser);
-    const pending = Boolean(options.pending);
-    const active = !loggedIn || pending || profile?.memberActive !== false;
-    document.documentElement.dataset.membershipActive = String(active);
-    window.dispatchEvent(new CustomEvent("sensevocab:membership", {
-      detail: {
-        loggedIn,
-        pending,
-        active,
-        expiresAt: profile?.membershipExpiresAt ?? null,
-        remainingDays: Number(profile?.remainingDays) || 0,
-      },
-    }));
-  }
-
-  function applyAccountProfile(profile = null) {
-    accountProfile = profile && typeof profile === "object" ? profile : null;
-    accountProfileUserId = accountProfile ? currentUser?.id ?? null : null;
-    if (!accountProfile) profileRefreshRequest = null;
-    accountMembershipExpiry.textContent = accountProfile
-      ? formatAccountDate(accountProfile.membershipExpiresAt)
-      : currentUser
-        ? "暂时无法读取"
-        : "—";
-    accountInviteCode.textContent = !currentUser
-      ? "—"
-      : accountProfile?.inviteCode
-        ? accountProfile.inviteCode
-        : accountProfile?.inviteUsedAt
-          ? "已使用"
-          : "暂时无法读取";
-    accountMembershipExpiry.classList.toggle(
-      "is-expired",
-      Boolean(currentUser && accountProfile?.memberActive === false),
-    );
-    announceMembership(accountProfile);
-  }
-
-  async function refreshAccountProfile(options = {}) {
-    if (!currentUser || typeof cloud?.loadAccountProfile !== "function") {
-      applyAccountProfile(null);
-      return null;
-    }
-    const userId = currentUser.id;
-    if (profileRefreshRequest?.userId === userId) return profileRefreshRequest.promise;
-    if (accountProfile && accountProfileUserId !== userId) applyAccountProfile(null);
-    const request = { userId, promise: null };
-    profileRefreshRequest = request;
-    request.promise = (async () => {
-      // Refresh an already confirmed profile without changing study access or
-      // replacing the active card while the network request is outstanding.
-      announceMembership(accountProfile, { pending: !accountProfile });
-      try {
-        const profile = await cloud.loadAccountProfile();
-        if (currentUser?.id !== userId || profileRefreshRequest !== request) return null;
-        applyAccountProfile(profile);
-        return profile;
-      } catch (error) {
-        if (currentUser?.id !== userId || profileRefreshRequest !== request) return null;
-        if (!options.silent) {
-          setMessage(error?.message ?? "会员信息读取失败。", "error");
-        }
-        if (accountProfile) announceMembership(accountProfile);
-        else applyAccountProfile(null);
-        return null;
-      } finally {
-        if (profileRefreshRequest === request) profileRefreshRequest = null;
-      }
-    })();
-    return request.promise;
-  }
-
   function showRegistrationWelcome(receipt) {
     const registrationNumber = Number(receipt?.registrationNumber);
     registrationWelcomeMessage.textContent = Number.isFinite(registrationNumber)
@@ -1217,7 +1137,7 @@
     notificationsAccountState.textContent = currentUser ? "账户消息" : "公告";
     notificationsAccountState.classList.toggle("is-online", Boolean(currentUser));
     notificationsIntro.textContent = currentUser
-      ? "这里会显示公告、反馈答复与会员消息。"
+      ? "这里会显示公告和反馈答复。"
       : "公告会在这里发布。登录后还可以查看反馈答复与账户消息。";
     notificationsList.replaceChildren();
 
@@ -1430,7 +1350,6 @@
     accountPasswordLabel.textContent = recovering ? "新密码" : "密码";
     accountOtpField.hidden = !verifying;
     accountOtp.required = verifying;
-    invitationCodeField.hidden = !(registering && !verifying);
     registrationConsents.hidden = !(registering && !verifying);
     forgotPasswordButton.hidden = !(mode === "login" && !verifying);
     backToLoginButton.hidden = mode === "login" && !verifying;
@@ -1466,7 +1385,6 @@
     accountEmail.readOnly = false;
     accountOtp.value = "";
     accountPassword.value = "";
-    if (mode !== "register") invitationCode.value = "";
     renderAuthForm();
     setMessage();
   }
@@ -1945,12 +1863,6 @@
         : "游客";
     accountStateBadge.classList.toggle("is-online", Boolean(currentUser));
     accountEmailLabel.textContent = currentUser?.email ?? "";
-    if (!currentUser) {
-      applyAccountProfile(null);
-    } else if (!accountProfile) {
-      accountMembershipExpiry.textContent = "读取中";
-      accountInviteCode.textContent = "读取中";
-    }
     accountSubmitButton.disabled = !cloud || authBusy;
     accountLoginTab.disabled = !cloud || authBusy;
     accountRegisterTab.disabled = !cloud || authBusy;
@@ -2701,12 +2613,6 @@
     setSyncStatus("本机账户记录已加载，正在核对云端…", "pending");
     setMessage("正在读取云端记录……");
     showPrimaryAccountView();
-    // Profile state affects whether study controls are available. Start the
-    // request before the cloud read, but settle it before declaring the
-    // account session ready; otherwise an expired account can briefly render
-    // as active and the result depends on endpoint timing.
-    const profilePromise = refreshAccountProfile({ silent: true });
-    await profilePromise;
     announceAccountReady();
     refreshNotifications({ silent: true }).catch(() => {});
 
@@ -3371,7 +3277,6 @@
       if (document.visibilityState !== "visible") return;
       if (currentUser && !pendingConsentSession) {
         refreshFromCloud({ silent: true });
-        refreshAccountProfile({ silent: true });
       }
       refreshNotifications({ silent: true });
     }, REFRESH_INTERVAL_MS);
@@ -3383,7 +3288,6 @@
 
     const email = accountEmail.value.trim();
     const password = accountPassword.value;
-    const normalizedInvitationCode = invitationCode.value.trim().toUpperCase();
     const registering = mode === "register";
     const recovering = mode === "recover";
     const verifying = authStep === "otp";
@@ -3443,7 +3347,6 @@
           ? await cloud.loadRegistrationWelcome(result.user.id)
           : null;
         await establishAccountSession(result.session);
-        invitationCode.value = "";
         registerTermsConsent.checked = false;
         registerCrossBorderConsent.checked = false;
         registerAgeConsent.checked = false;
@@ -3458,14 +3361,7 @@
         setMode("login");
         setMessage("密码已重设，账户已登录。");
       } else if (registering) {
-        if (
-          normalizedInvitationCode &&
-          typeof cloud.validateInvitationCode === "function" &&
-          !await cloud.validateInvitationCode(normalizedInvitationCode)
-        ) {
-          throw new Error("邀请码无效或已经被使用。");
-        }
-        const result = await cloud.signUp(email, password, normalizedInvitationCode);
+        const result = await cloud.signUp(email, password);
         if (result?.session) {
           if (typeof cloud.recordLegalConsents === "function") {
             await cloud.recordLegalConsents();
@@ -3577,7 +3473,6 @@
     pendingConsentSession = null;
     clearCloudLoadCache();
     currentUser = null;
-    applyAccountProfile(null);
     cloudRevision = null;
     pendingConflict = null;
     app.activateGuest({ preserveNavigation: true });
@@ -3862,7 +3757,6 @@
     }
     clearCloudLoadCache();
     currentUser = null;
-    applyAccountProfile(null);
     cloudRevision = null;
     pendingConflict = null;
     pendingConsentSession = null;
@@ -3897,7 +3791,6 @@
       }
       clearCloudLoadCache();
       currentUser = null;
-      applyAccountProfile(null);
       cloudRevision = null;
       pendingConflict = null;
       pendingConsentSession = null;
@@ -4091,7 +3984,6 @@
     setMode("login");
     showPrimaryAccountView();
     if (!cloud) {
-      applyAccountProfile(null);
       renderNotifications({ authenticated: false, unreadCount: 0, items: [] });
       announceAccountScope();
       announceAccountReady();
@@ -4103,7 +3995,6 @@
         clearCloudLoadCache();
         currentUser = null;
         sessionResolutionUncertain = false;
-        applyAccountProfile(null);
         cloudRevision = null;
         pendingConflict = null;
         pendingConsentSession = null;
@@ -4119,13 +4010,11 @@
             !pendingConsentSession) {
           currentUser = session.user;
           refreshFromCloud({ silent: true });
-          refreshAccountProfile({ silent: true });
           refreshNotifications({ silent: true });
           return;
         }
         establishAccountSession(session)
           .then(() => {
-            refreshAccountProfile({ silent: true });
             refreshNotifications({ silent: true });
           })
           .catch((error) => {
@@ -4136,7 +4025,6 @@
         if (currentUser?.id === session.user.id) {
           currentUser = session.user;
           showPrimaryAccountView();
-          refreshAccountProfile({ silent: true });
           refreshNotifications({ silent: true });
         } else {
           establishAccountSession(session).catch(() => {});
@@ -4379,7 +4267,6 @@
         resolvePersistedSession({ reason: "visible", silent: true, force: true });
       } else {
         refreshFromCloud({ silent: true });
-        refreshAccountProfile({ silent: true });
       }
       refreshNotifications({ silent: true });
     }
@@ -4390,7 +4277,6 @@
       resolvePersistedSession({ reason: "focus", silent: true, force: true });
     } else {
       refreshFromCloud({ silent: true });
-      refreshAccountProfile({ silent: true });
     }
     refreshNotifications({ silent: true });
   });
@@ -4400,10 +4286,7 @@
       await resolvePersistedSession({ reason: "online", silent: true, force: true });
     }
     if (currentUser) {
-      await Promise.all([
-        refreshFromCloud({ silent: true }),
-        refreshAccountProfile({ silent: true }),
-      ]);
+      await refreshFromCloud({ silent: true });
       syncNow();
     }
     refreshNotifications({ silent: true });

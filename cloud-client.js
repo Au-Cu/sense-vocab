@@ -20363,15 +20363,13 @@ ${suffix}`;
             callback(event, session);
           });
         },
-        async signUp(email, password, invitationCode = "") {
+        async signUp(email, password) {
           const redirectTo = `${window.location.origin}${window.location.pathname}`;
-          const normalizedInvitationCode = String(invitationCode ?? "").trim().toUpperCase();
           return assertResult(await client.auth.signUp({
             email,
             password,
             options: {
-              emailRedirectTo: redirectTo,
-              data: normalizedInvitationCode ? { invitation_code: normalizedInvitationCode } : {}
+              emailRedirectTo: redirectTo
             }
           }));
         },
@@ -20425,25 +20423,29 @@ ${suffix}`;
           };
         },
         async recordLegalConsents() {
-          return assertResult(await client.rpc("record_my_legal_consents", {
+          const config2 = window.SENSE_VOCAB_LEGAL_CONFIG;
+          const version5 = config2?.termsVersion;
+          if (!version5 || [config2.privacyVersion, config2.crossBorderVersion, config2.ageVersion].some((value) => value !== version5)) throw new Error("\u8BF7\u5237\u65B0\u9875\u9762\u540E\u91CD\u65B0\u786E\u8BA4\u534F\u8BAE\u7248\u672C\u3002");
+          const receipt = assertResult(await client.rpc("record_versioned_legal_consents", {
+            p_document_version: version5,
             p_terms_privacy: true,
             p_cross_border: true,
             p_age_14_or_over: true
           }));
-        },
-        async validateInvitationCode(code) {
-          return Boolean(assertResult(await client.rpc(
-            "validate_invitation_code",
-            { p_code: String(code ?? "").trim().toUpperCase() }
-          )));
+          if (!receipt?.complete || [
+            receipt.termsVersion,
+            receipt.privacyVersion,
+            receipt.crossBorderVersion,
+            receipt.ageVersion
+          ].some((value) => value !== version5)) {
+            throw new Error("\u534F\u8BAE\u7248\u672C\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u540E\u91CD\u65B0\u786E\u8BA4\u3002");
+          }
+          return receipt;
         },
         async loadRegistrationWelcome(userId) {
           return assertResult(await client.rpc("registration_welcome", {
             p_user_id: userId
           }));
-        },
-        async loadAccountProfile() {
-          return assertResult(await client.rpc("load_my_account_profile"));
         },
         async loadNotifications(limit = 100) {
           const result = assertResult(await client.rpc("load_my_notifications", {
@@ -20939,15 +20941,6 @@ ${suffix}`;
             ...result,
             imageCleanupFailed
           };
-        },
-        async setUserMembershipDays(userId, days) {
-          return assertResult(await client.rpc("admin_set_membership_days", {
-            p_user_id: userId,
-            p_days: days
-          }));
-        },
-        async extendAllMemberships() {
-          return assertResult(await client.rpc("admin_extend_all_memberships"));
         }
       };
     }

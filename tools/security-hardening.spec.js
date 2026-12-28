@@ -271,7 +271,7 @@ test("temporarily retained legacy media remains functional and explicitly audite
   expect(build).not.toContain("delete sense.audio");
   expect(build).not.toContain('"kaoyan-source.json"');
   expect(sourcePolicy).toContain('"public distribution"');
-  expect(sourcePolicy).toContain('"commercial publication"');
+  expect(sourcePolicy).toContain('"new content generation"');
   expect(sourcePolicy).toContain('"temporary-compatibility-only"');
   expect(rightsSummary).toContain(
     '"legacyExternalServicesRequiringReplacement"',
@@ -317,7 +317,7 @@ test("accounts require explicit terms, cross-border, and age consent", async () 
   expect(cloudClient).toContain("receipt?.ageVersion === expected.ageVersion");
 });
 
-test("membership, invitation, announcements, and replies stay behind RPC boundaries", async () => {
+test("announcements and replies stay behind RPC boundaries", async () => {
   const [migration, otpMigration, client, legal, authConfig] = await Promise.all([
     read("supabase/migrations/202607290004_membership_notifications.sql"),
     read("supabase/migrations/202607290005_email_otp_invite_rotation.sql"),
@@ -325,9 +325,6 @@ test("membership, invitation, announcements, and replies stay behind RPC boundar
     read("legal.html"),
     read("supabase/config.toml"),
   ]);
-  expect(migration).toContain("membership_expires_at");
-  expect(otpMigration).toContain("set invite_code = public.generate_invite_code()");
-  expect(otpMigration).not.toContain("invite_used_at is null");
   expect(migration).toContain("for update");
   expect(migration).toContain("create table if not exists public.user_notifications");
   expect(migration).toContain("create table if not exists public.announcements");
@@ -335,12 +332,9 @@ test("membership, invitation, announcements, and replies stay behind RPC boundar
     "revoke all on table public.user_notifications from anon, authenticated",
   );
   expect(migration).toContain("create or replace function public.admin_reply_feedback");
-  expect(migration).toContain("create or replace function public.admin_set_membership_days");
-  expect(migration).toContain("create or replace function public.admin_extend_all_memberships");
   expect(migration).not.toMatch(/\bexecute\s+(?:format|\w+\s*\|\|)/i);
   expect(otpMigration).not.toMatch(/\bexecute\s+(?:format|\w+\s*\|\|)/i);
-  expect(otpMigration).toContain("管理员已将你的会员剩余时长延长 %s 天");
-  expect(client).toContain('"load_my_account_profile"');
+  expect(client).not.toMatch(/admin_extend_all_memberships|admin_set_membership_days|load_my_account_profile/);
   expect(client).toContain('"load_my_notifications"');
   expect(client).toContain('"admin_reply_feedback"');
   expect(client).toContain('type: "signup"');
@@ -389,16 +383,8 @@ test("announcements remain visible to accounts registered after publication", as
   expect(publishFunction).not.toContain("insert into public.user_notifications");
 });
 
-test("bulk membership extension is bounded and notification-complete", async () => {
-  const migration = await read(
-    "supabase/migrations/202607300002_membership_bulk_update_fix.sql",
-  );
-  expect(migration).toContain(
-    "create or replace function public.admin_extend_all_memberships",
-  );
-  expect(migration).toContain("where user_id is not null");
-  expect(migration).toContain("from updated_profiles");
-  expect(migration).toContain("from inserted_notifications");
+test("legacy bulk RPC disallows dynamic SQL", async () => {
+  const migration = await read("supabase/migrations/202607300002_membership_bulk_update_fix.sql");
   expect(migration).not.toMatch(/\bexecute\s+(?:format|\w+\s*\|\|)/i);
 });
 
@@ -483,7 +469,7 @@ test("announcement pinning is admin-only, audited, and sorted ahead of newer ite
   expect(account).toContain("content.hidden = isAnnouncement");
 });
 
-test("commercial compliance controls are versioned, least-privilege, and operationally testable", async () => {
+test("public distribution controls are versioned, least-privilege, and operationally testable", async () => {
   const [
     migration,
     retentionWorker,
@@ -506,10 +492,10 @@ test("commercial compliance controls are versioned, least-privilege, and operati
     read("package.json"),
   ]);
 
-  expect(legalConfig).toContain('termsVersion: "2026-08-09-v3"');
-  expect(legalConfig).toContain('privacyVersion: "2026-08-09-v3"');
-  expect(legalConfig).toContain('crossBorderVersion: "2026-08-09-v3"');
-  expect(legalConfig).toContain('ageVersion: "2026-08-09-v3"');
+  expect(legalConfig).toContain('termsVersion: "2026-12-28-v1"');
+  expect(legalConfig).toContain('privacyVersion: "2026-12-28-v1"');
+  expect(legalConfig).toContain('crossBorderVersion: "2026-12-28-v1"');
+  expect(legalConfig).toContain('ageVersion: "2026-12-28-v1"');
   expect(migration).toContain("2026-08-09-v3");
   expect(migration).toContain("legal_document_versions");
   expect(migration).toContain("interval '180 days'");
@@ -532,7 +518,7 @@ test("commercial compliance controls are versioned, least-privilege, and operati
   expect(adminScript).toContain("announcement-takedown-button");
   expect(client).toContain('client.rpc("admin_begin_announcement_takedown"');
   expect(account).toContain('className = "notification-ai-label"');
-  expect(packageJson).toContain('"verify:commercial-release"');
+  expect(packageJson).toContain('"verify:public-distribution"');
   expect(packageJson).toContain('"build:third-party-compliance"');
 });
 

@@ -224,7 +224,6 @@ const ledger = {
   batchId: manifest.batchId,
   releaseScope: "ordinary maintenance change set",
   decision: "CLEARED",
-  historicalGlobalCommercialGate: "BLOCKED outside this change set",
   promptSha256Utf8: manifest.generation.promptSha256Utf8,
   sourcePackageSha256: manifest.sourcePackage?.sha256 ?? null,
   reviewedAt: manifest.review.reviewedAt,

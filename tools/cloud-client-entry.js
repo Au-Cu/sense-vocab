@@ -246,19 +246,13 @@ window.SenseVocabCloud = {
         });
       },
 
-      async signUp(email, password, invitationCode = "") {
+      async signUp(email, password) {
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
-        const normalizedInvitationCode = String(invitationCode ?? "")
-          .trim()
-          .toUpperCase();
         return assertResult(await client.auth.signUp({
           email,
           password,
           options: {
             emailRedirectTo: redirectTo,
-            data: normalizedInvitationCode
-              ? { invitation_code: normalizedInvitationCode }
-              : {},
           },
         }));
       },
@@ -325,28 +319,27 @@ window.SenseVocabCloud = {
       },
 
       async recordLegalConsents() {
-        return assertResult(await client.rpc("record_my_legal_consents", {
+        const config = window.SENSE_VOCAB_LEGAL_CONFIG;
+        const version = config?.termsVersion;
+        if (!version || [config.privacyVersion, config.crossBorderVersion, config.ageVersion]
+          .some(value => value !== version)) throw new Error("请刷新页面后重新确认协议版本。");
+        const receipt = assertResult(await client.rpc("record_versioned_legal_consents", {
+          p_document_version: version,
           p_terms_privacy: true,
           p_cross_border: true,
           p_age_14_or_over: true,
         }));
-      },
-
-      async validateInvitationCode(code) {
-        return Boolean(assertResult(await client.rpc(
-          "validate_invitation_code",
-          { p_code: String(code ?? "").trim().toUpperCase() },
-        )));
+        if (!receipt?.complete || [receipt.termsVersion, receipt.privacyVersion,
+          receipt.crossBorderVersion, receipt.ageVersion].some(value => value !== version)) {
+          throw new Error("协议版本已更新，请刷新页面后重新确认。");
+        }
+        return receipt;
       },
 
       async loadRegistrationWelcome(userId) {
         return assertResult(await client.rpc("registration_welcome", {
           p_user_id: userId,
         }));
-      },
-
-      async loadAccountProfile() {
-        return assertResult(await client.rpc("load_my_account_profile"));
       },
 
       async loadNotifications(limit = 100) {
@@ -934,16 +927,6 @@ window.SenseVocabCloud = {
         };
       },
 
-      async setUserMembershipDays(userId, days) {
-        return assertResult(await client.rpc("admin_set_membership_days", {
-          p_user_id: userId,
-          p_days: days,
-        }));
-      },
-
-      async extendAllMemberships() {
-        return assertResult(await client.rpc("admin_extend_all_memberships"));
-      },
     };
   },
 };

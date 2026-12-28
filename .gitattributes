@@ -4,6 +4,7 @@ data/universes/** -text
 data/derivations/** -text
 # Keep new universe source and review-evidence bytes stable across worktrees.
 word-universe.js text eol=lf
+legal.html text eol=lf
 tools/*universe* text eol=lf
 tools/*derivation* text eol=lf
 tools/*wordnet*.py text eol=lf

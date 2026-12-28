@@ -15,9 +15,6 @@
   const adminLoginButton = document.querySelector("#adminLoginButton");
   const adminLogoutButton = document.querySelector("#adminLogoutButton");
   const deniedLogoutButton = document.querySelector("#deniedLogoutButton");
-  const extendAllMembershipsButton = document.querySelector(
-    "#extendAllMembershipsButton",
-  );
   const refreshAdminButton = document.querySelector("#refreshAdminButton");
   const overviewUpdatedAt = document.querySelector("#overviewUpdatedAt");
   const metricGrid = document.querySelector("#metricGrid");
@@ -106,8 +103,6 @@
   const userDetailEmail = document.querySelector("#userDetailEmail");
   const userDetailGrid = document.querySelector("#userDetailGrid");
   const userSenseStatus = document.querySelector("#userSenseStatus");
-  const membershipDaysInput = document.querySelector("#membershipDaysInput");
-  const setMembershipButton = document.querySelector("#setMembershipButton");
   const closeUserDetailButton = document.querySelector("#closeUserDetailButton");
   const newComplianceIssueButton = document.querySelector("#newComplianceIssueButton");
   const complianceReleaseCard = document.querySelector("#complianceReleaseCard");
@@ -504,9 +499,6 @@
     userDetailEmail.textContent = user.email || "无邮箱";
     userDetailGrid.replaceChildren();
     userSenseStatus.replaceChildren();
-    membershipDaysInput.value = "";
-    membershipDaysInput.min = "0";
-    setMembershipButton.disabled = true;
     appendDetail(userDetailGrid, "加载状态", "读取中");
     if (!userDetailDialog.open) userDetailDialog.showModal();
 
@@ -522,11 +514,6 @@
         userDetailGrid,
         "词书",
         bookNames[detail.bookId] ?? detail.bookId ?? "考研词汇",
-      );
-      appendDetail(
-        userDetailGrid,
-        "会员到期日",
-        formatDate(detail.membershipExpiresAt, true),
       );
       appendDetail(
         userDetailGrid,
@@ -555,14 +542,6 @@
         "反馈数量",
         `${Number(detail.feedbackCount) || 0} 条`,
       );
-      const remainingDays = Math.max(
-        0,
-        Number(detail.membershipRemainingDays) || 0,
-      );
-      membershipDaysInput.min = String(remainingDays);
-      membershipDaysInput.value = String(remainingDays);
-      setMembershipButton.disabled = false;
-
       const status = detail.senseStatus ?? {};
       [
         ["待新学", status.new],
@@ -580,7 +559,6 @@
     } catch (error) {
       userDetailGrid.replaceChildren();
       appendDetail(userDetailGrid, "读取失败", error?.message ?? "未知错误");
-      setMembershipButton.disabled = true;
     }
   }
 
@@ -2281,53 +2259,6 @@
     showLogin();
   }
 
-  async function updateSelectedMembership() {
-    if (!selectedUser?.userId || !selectedUserDetail) return;
-    const minimum = Math.max(
-      0,
-      Number(selectedUserDetail.membershipRemainingDays) || 0,
-    );
-    const days = Number(membershipDaysInput.value);
-    if (!Number.isInteger(days) || days < minimum || days > 36500) {
-      setMessage(`会员剩余天数必须是 ${minimum} 至 36500 的整数。`, "error");
-      membershipDaysInput.focus();
-      return;
-    }
-
-    setMembershipButton.disabled = true;
-    try {
-      const result = await cloud.setUserMembershipDays(selectedUser.userId, days);
-      await openUserDetail(selectedUser);
-      const extendedDays = Math.max(0, Number(result?.extendedDays) || 0);
-      setMessage(
-        extendedDays > 0
-          ? `已将该用户的会员剩余时长延长 ${extendedDays} 天。`
-          : "该用户的会员剩余时长未发生变化。",
-      );
-    } catch (error) {
-      setMessage(error?.message ?? "会员时长设置失败。", "error");
-      setMembershipButton.disabled = false;
-    }
-  }
-
-  async function extendAllMemberships() {
-    const confirmed = window.confirm(
-      "确认给当前所有注册用户延长 7 天会员？此操作会立即写入并发送通知。",
-    );
-    if (!confirmed) return;
-    extendAllMembershipsButton.disabled = true;
-    try {
-      const result = await cloud.extendAllMemberships();
-      await Promise.all([loadOverview(), loadUsers()]);
-      if (userDetailDialog.open && selectedUser) await openUserDetail(selectedUser);
-      setMessage(`已为 ${Number(result?.affectedUsers) || 0} 位用户延长 7 天会员。`);
-    } catch (error) {
-      setMessage(error?.message ?? "全体会员延长失败。", "error");
-    } finally {
-      extendAllMembershipsButton.disabled = false;
-    }
-  }
-
   async function publishAnnouncement(event) {
     event.preventDefault();
     const title = announcementTitle.value.trim();
@@ -2570,7 +2501,6 @@
       setMessage(error?.message ?? "匿名反馈队列读取失败。", "error");
     }
   });
-  extendAllMembershipsButton.addEventListener("click", extendAllMemberships);
   announcementForm.addEventListener("submit", publishAnnouncement);
   announcementImageInput.addEventListener("change", async () => {
     await addAnnouncementFiles(announcementImageInput.files);
@@ -2600,7 +2530,6 @@
       deleteButton.dataset.announcementTitle,
     );
   });
-  setMembershipButton.addEventListener("click", updateSelectedMembership);
   userSearchForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     usersOffset = 0;

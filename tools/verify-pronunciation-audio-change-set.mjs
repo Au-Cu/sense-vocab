@@ -355,7 +355,6 @@ const ledger = {
   releaseScope: "ordinary maintenance change set",
   decision: "CLEARED",
   decisionScope: "Only the 138 applied audio, IPA, and IPA-source fields; unresolved recordings are excluded.",
-  historicalGlobalCommercialGate: "BLOCKED outside this change set",
   reviewedAt: changeSet.review.reviewedAt,
   manifestSha256,
   rowCount: rows.length,
